@@ -276,7 +276,7 @@ new #[Layout('layouts.app')] class extends Component {
     @php
         $novedades = $this->misNovedades();
         $totalNovedades = $novedades->count();
-        $totalPendientes = $novedades->whereIn('estado', ['reportada', 'en_diagnostico', 'en_mantenimiento'])->count();
+        $totalPendientes = $novedades->whereIn('estado', ['reportada', 'en_revision', 'en_reparacion'])->count();
         $totalResueltas = $novedades->where('estado', 'resuelta')->count();
     @endphp
 
@@ -335,8 +335,8 @@ new #[Layout('layouts.app')] class extends Component {
                 >
                     <option value="todos">Todas</option>
                     <option value="reportada">Reportada</option>
-                    <option value="en_diagnostico">En Diagnóstico</option>
-                    <option value="en_mantenimiento">En Mantenimiento</option>
+                    <option value="en_revision">En Diagnóstico</option>
+                    <option value="en_reparacion">En Reparación</option>
                     <option value="resuelta">Resuelta</option>
                 </select>
             </div>
