@@ -140,7 +140,7 @@ class FallaService
             $pdfService = app(PdfService::class);
             $pdfContent = $pdfService->generarReporteIncidencia($falla);
             $rutaArchivo = "incidencias/Reporte_Incidencia_{$falla->id}.pdf";
-            Storage::disk('public')->put($rutaArchivo, $pdfContent);
+            Storage::disk('local')->put($rutaArchivo, $pdfContent);
             $hashSha256 = hash('sha256', $pdfContent);
 
             // Registro en la tabla polimórfica 'documentos'

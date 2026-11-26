@@ -34,9 +34,9 @@ class ReporteIncidenciaMail extends Mailable
     public function attachments(): array
     {
         $documento = $this->falla->documentos()->first();
-        if ($documento && Storage::disk('public')->exists($documento->ruta)) {
+        if ($documento && Storage::disk($documento->disco())->exists($documento->ruta)) {
             return [
-                Attachment::fromStorageDisk('public', $documento->ruta)
+                Attachment::fromStorageDisk($documento->disco(), $documento->ruta)
                     ->as($documento->nombre_original)
                     ->withMime('application/pdf'),
             ];

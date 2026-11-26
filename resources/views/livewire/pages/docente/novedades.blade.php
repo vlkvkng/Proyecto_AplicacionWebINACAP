@@ -190,7 +190,7 @@ new #[Layout('layouts.app')] class extends Component {
 
             $this->mostrarModalReporte = false;
             session()->flash('mensaje', "¡Novedad #{$falla->id} reportada exitosamente! Se ha generado el informe formal en PDF y se notificó por correo a Pañol y Administración.");
-            session()->flash('pdf_url', asset("storage/incidencias/Reporte_Incidencia_{$falla->id}.pdf"));
+            session()->flash('pdf_url', route('incidencias.pdf', $falla->id));
         } catch (\Exception $e) {
             $this->addError('novedad', $e->getMessage());
         }
@@ -380,7 +380,7 @@ new #[Layout('layouts.app')] class extends Component {
                                     {{ \Carbon\Carbon::parse($inc->fecha_reporte)->translatedFormat('d M Y, H:i') }}
                                 </span>
                                 <a
-                                    href="{{ asset('storage/incidencias/Reporte_Incidencia_' . $inc->id . '.pdf') }}"
+                                    href="{{ route('incidencias.pdf', $inc->id) }}"
                                     target="_blank"
                                     class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg border border-amber-200 shadow-2xs transition"
                                 >

@@ -30,6 +30,7 @@ class InformeNovedadesTest extends TestCase
         parent::setUp();
 
         Storage::fake('public');
+        Storage::fake('local');
 
         $this->docente = User::factory()->create([
             'email' => 'docente.test@inacap.cl',
@@ -217,6 +218,6 @@ class InformeNovedadesTest extends TestCase
         $this->assertStringContainsString('Enchufes del mesón central', $falla->descripcion);
 
         // Verifica almacenamiento del PDF
-        Storage::disk('public')->assertExists("incidencias/Reporte_Incidencia_{$falla->id}.pdf");
+        Storage::disk('local')->assertExists("incidencias/Reporte_Incidencia_{$falla->id}.pdf");
     }
 }

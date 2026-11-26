@@ -31,6 +31,21 @@ class Documento extends Model
         ];
     }
 
+    // Los PDF de incidencias son privados; el resto sigue en el disco público.
+    public function disco(): string
+    {
+        return str_starts_with($this->ruta, 'incidencias/') ? 'local' : 'public';
+    }
+
+    public function url(): string
+    {
+        if ($this->documentable_type === Falla::class && str_starts_with($this->ruta, 'incidencias/')) {
+            return route('incidencias.pdf', $this->documentable_id);
+        }
+
+        return asset('storage/'.$this->ruta);
+    }
+
     public function documentable(): MorphTo
     {
         return $this->morphTo();

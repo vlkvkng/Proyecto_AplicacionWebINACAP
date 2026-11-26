@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\IncidenciaPdfController;
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Route;
 use Livewire\LivewireManager;
@@ -61,5 +62,10 @@ Route::middleware(['auth', 'role:docente,encargado_panol,administrador'])->prefi
         abort(403, 'Acceso prohibido: Los docentes no tienen permisos para consultar el catálogo de equipos.');
     })->name('equipos');
 });
+
+// PDF de incidencias: disco privado, autorizado por FallaPolicy@view
+Route::get('/incidencias/{falla}/pdf', IncidenciaPdfController::class)
+    ->middleware(['auth'])
+    ->name('incidencias.pdf');
 
 require __DIR__.'/auth.php';

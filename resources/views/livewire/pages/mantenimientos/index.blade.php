@@ -616,12 +616,15 @@ new #[Layout('layouts.app')] class extends Component
     public function descargarDocumento(int $documentoId)
     {
         $documento = Documento::findOrFail($documentoId);
-        if (!Storage::disk('public')->exists($documento->ruta)) {
+        abort_unless($documento->documentable, 404);
+        Gate::authorize('view', $documento->documentable);
+
+        if (!Storage::disk($documento->disco())->exists($documento->ruta)) {
             session()->flash('error', 'El archivo no se encuentra disponible en el almacenamiento.');
             return null;
         }
 
-        return Storage::disk('public')->download($documento->ruta, $documento->nombre_original);
+        return Storage::disk($documento->disco())->download($documento->ruta, $documento->nombre_original);
     }
 }; ?>
 
@@ -950,7 +953,7 @@ new #[Layout('layouts.app')] class extends Component
                                         <td class="px-6 py-4 text-right whitespace-nowrap space-x-2">
                                             @php $docMant = $m->documentos->first(); @endphp
                                             @if($docMant)
-                                                <a href="{{ asset('storage/' . $docMant->ruta) }}" target="_blank" class="inline-flex items-center gap-1 text-xs text-blue-700 bg-blue-50 hover:bg-blue-100 font-medium px-2 py-1 rounded border border-blue-200 transition" title="Ver / Descargar Informe Adjunto">
+                                                <a href="{{ $docMant->url() }}" target="_blank" class="inline-flex items-center gap-1 text-xs text-blue-700 bg-blue-50 hover:bg-blue-100 font-medium px-2 py-1 rounded border border-blue-200 transition" title="Ver / Descargar Informe Adjunto">
                                                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
                                                     Informe adjunto
                                                 </a>
@@ -1062,7 +1065,7 @@ new #[Layout('layouts.app')] class extends Component
                                             @php
                                                 $esPdf = str_ends_with(strtolower($docIncidencia->nombre_original ?? $docIncidencia->ruta), '.pdf');
                                             @endphp
-                                            <a href="{{ asset('storage/' . $docIncidencia->ruta) }}" target="_blank" class="inline-flex items-center gap-1 text-xs {{ $esPdf ? 'text-red-600 hover:text-red-800 bg-red-50 border-red-200 hover:bg-red-100' : 'text-blue-700 hover:text-blue-900 bg-blue-50 border-blue-200 hover:bg-blue-100' }} font-medium px-2 py-1 rounded border transition" title="Ver / Descargar {{ $esPdf ? 'Informe PDF' : 'Archivo Adjunto' }}">
+                                            <a href="{{ $docIncidencia->url() }}" target="_blank" class="inline-flex items-center gap-1 text-xs {{ $esPdf ? 'text-red-600 hover:text-red-800 bg-red-50 border-red-200 hover:bg-red-100' : 'text-blue-700 hover:text-blue-900 bg-blue-50 border-blue-200 hover:bg-blue-100' }} font-medium px-2 py-1 rounded border transition" title="Ver / Descargar {{ $esPdf ? 'Informe PDF' : 'Archivo Adjunto' }}">
                                                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
                                                 {{ $esPdf ? 'Ver PDF' : 'Ver Adjunto' }}
                                             </a>

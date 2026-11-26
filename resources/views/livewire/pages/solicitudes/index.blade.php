@@ -253,7 +253,7 @@ new #[Layout('layouts.app')] class extends Component
             $this->mostrarModalIncidencia = false;
             $this->pestanaActiva = 'incidencias';
             session()->flash('mensaje', "¡Incidencia #{$falla->id} reportada exitosamente! Se ha generado el reporte formal en PDF y se notificó por correo a Pañol y Administración.");
-            session()->flash('pdf_url', asset("storage/incidencias/Reporte_Incidencia_{$falla->id}.pdf"));
+            session()->flash('pdf_url', route('incidencias.pdf', $falla->id));
         } catch (\Exception $e) {
             $this->addError('incidencia', $e->getMessage());
         }

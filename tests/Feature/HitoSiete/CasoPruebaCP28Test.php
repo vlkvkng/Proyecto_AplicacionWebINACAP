@@ -39,6 +39,7 @@ class CasoPruebaCP28Test extends TestCase
         parent::setUp();
 
         Storage::fake('public');
+        Storage::fake('local');
 
         $this->fallaService = app(FallaService::class);
 
@@ -113,8 +114,9 @@ class CasoPruebaCP28Test extends TestCase
 
         // 2. Verificación de almacenamiento físico del archivo PDF
         $rutaPdf = "incidencias/Reporte_Incidencia_{$falla->id}.pdf";
-        Storage::disk('public')->assertExists($rutaPdf);
-        $pdfContenido = Storage::disk('public')->get($rutaPdf);
+        Storage::disk('local')->assertExists($rutaPdf);
+        Storage::disk('public')->assertMissing($rutaPdf);
+        $pdfContenido = Storage::disk('local')->get($rutaPdf);
         $this->assertStringStartsWith('%PDF-1.4', $pdfContenido);
 
         // 3. Verificación de registro polimórfico en la tabla 'documentos' con hash SHA-256
