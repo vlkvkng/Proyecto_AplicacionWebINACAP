@@ -19,6 +19,7 @@ use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 class MetricasOperativasDemoSeeder extends Seeder
 {
@@ -26,6 +27,10 @@ class MetricasOperativasDemoSeeder extends Seeder
 
     public function run(): void
     {
+        if (app()->isProduction()) {
+            throw new RuntimeException('MetricasOperativasDemoSeeder no puede ejecutarse en producción.');
+        }
+
         $panolero = User::where('rol', 'encargado_panol')->first() ?? User::first();
         $admin = User::where('rol', 'administrador')->first() ?? $panolero;
         $docente = User::where('rol', 'docente')->first() ?? $admin;

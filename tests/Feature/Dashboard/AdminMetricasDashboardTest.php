@@ -18,6 +18,7 @@ use Carbon\Carbon;
 use Database\Seeders\MetricasOperativasDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Volt\Volt;
+use RuntimeException;
 use Tests\TestCase;
 
 class AdminMetricasDashboardTest extends TestCase
@@ -265,6 +266,16 @@ class AdminMetricasDashboardTest extends TestCase
 
         $this->seed(MetricasOperativasDemoSeeder::class);
         $this->assertSame(8, Entrega::count());
+    }
+
+    public function test_seeder_demo_no_se_ejecuta_en_produccion(): void
+    {
+        $this->app->detectEnvironment(fn () => 'production');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('MetricasOperativasDemoSeeder no puede ejecutarse en producción.');
+
+        app(MetricasOperativasDemoSeeder::class)->run();
     }
 
     public function test_encargado_panol_y_docente_no_ven_el_panel_analitico_ni_acceden_a_metricas(): void
