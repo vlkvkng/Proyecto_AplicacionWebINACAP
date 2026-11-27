@@ -131,6 +131,38 @@ class CasoPruebaPrestamoPresencialEstudianteTest extends TestCase
         $this->assertEquals('prestado', $equipo1->fresh()->estado);
     }
 
+    public function test_prestamo_presencial_rechaza_rut_fuera_de_rango(): void
+    {
+        $equipo = Equipo::create([
+            'codigo_barras' => 'EQ-MEC-PRES-RUT',
+            'nombre' => 'Multímetro de Prueba',
+            'marca' => 'Prueba',
+            'modelo' => 'RUT-8-9',
+            'numero_serie' => 'SN-RUT-001',
+            'estado' => 'disponible',
+            'ubicacion_id' => $this->panol->id,
+            'reservado_clases' => false,
+        ]);
+
+        foreach (['1234', '1234567890'] as $rut) {
+            try {
+                $this->prestamoService->registrarPrestamoPresencialEnMeson(
+                    panolero: $this->panolero,
+                    datosEstudiante: [
+                        'nombre' => 'Estudiante RUT Inválido',
+                        'rut' => $rut,
+                        'credencial_verificada' => true,
+                        'hora_devolucion_acordada' => '15:00:00',
+                    ],
+                    items: [['tipo' => 'equipo', 'id' => $equipo->id, 'cantidad' => 1]]
+                );
+                $this->fail("Se esperaba ValidationException para el RUT {$rut}");
+            } catch (ValidationException $e) {
+                $this->assertArrayHasKey('receptor_credencial_rut', $e->errors());
+            }
+        }
+    }
+
     /**
      * Prueba: Validación estricta exige RUT, retención física de credencial y hora pactada.
      */

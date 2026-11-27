@@ -67,7 +67,7 @@ new #[Layout('layouts.app')] class extends Component
 
     public function updatedTelefono(string $val): void
     {
-        $this->telefono = \App\Services\FormatoHelper::formatearTelefono($val) ?? $val;
+        $this->telefono = \App\Services\FormatoHelper::formatearTelefono($val, false) ?? $val;
     }
 
     public function updatedEsGeneral(bool $val): void
@@ -96,7 +96,7 @@ new #[Layout('layouts.app')] class extends Component
         $this->razon_social = $p->razon_social;
         $this->rut = $p->rut;
         $this->correo = $p->correo;
-        $this->telefono = $p->telefono ?? '';
+        $this->telefono = \App\Services\FormatoHelper::formatearTelefono($p->telefono ?? '', false) ?? '';
         $this->tipo = $p->tipo;
         $this->activo = $p->activo;
         $this->carrerasSeleccionadas = $p->carreras->pluck('id')->map(fn ($cid) => (string) $cid)->toArray();
@@ -403,7 +403,7 @@ new #[Layout('layouts.app')] class extends Component
                                         type="tel"
                                         wire:model="telefono"
                                         maxlength="15"
-                                        oninput="let v = this.value.replace(/[^0-9]/g, ''); if(v.startsWith('56')) v = v.slice(2); if(v.length > 9) v = v.slice(0, 9); if(v.length === 9) { this.value = '+56 ' + v.slice(0,1) + ' ' + v.slice(1,5) + ' ' + v.slice(5,9); } else { this.value = v ? '+56 ' + v : ''; }"
+                                        oninput="let v = this.value.replace(/[^0-9]/g, ''); if(v.startsWith('56')) v = v.slice(2); if(v.length > 9) v = v.slice(0, 9); if(v.length === 9) { this.value = v.slice(0,1) + ' ' + v.slice(1,5) + ' ' + v.slice(5,9); } else { this.value = v; }"
                                         class="w-full border-gray-300 rounded-none rounded-r-md shadow-sm text-sm"
                                         placeholder="9 8765 4321"
                                     />

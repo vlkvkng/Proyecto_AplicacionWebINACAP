@@ -18,6 +18,7 @@ use App\Models\Ubicacion;
 use App\Models\UnidadMedida;
 use App\Models\User;
 use App\Services\CatalogoService;
+use App\Services\FormatoHelper;
 use App\Services\InventarioService;
 use App\Services\PrestamoService;
 use App\Services\ProveedorService;
@@ -741,6 +742,32 @@ class CatalogosYReservasTest extends TestCase
         }
         $this->assertSame(1, $proveedor->areas()->count());
         $this->assertDatabaseMissing('proveedores', ['correo' => 'nueva@example.com']);
+    }
+
+    public function test_proveedor_rechaza_rut_fuera_de_rango_y_telefono_no_muestra_prefijo_en_formulario(): void
+    {
+        $service = app(ProveedorService::class);
+
+        foreach (['1234', '1234567890'] as $rut) {
+            try {
+                $service->registrarProveedor([
+                    'razon_social' => 'Proveedor RUT Inválido',
+                    'rut' => $rut,
+                    'correo' => 'rut-invalido@example.com',
+                    'tipo' => 'insumos',
+                ]);
+                $this->fail("Se esperaba ValidationException para el RUT {$rut}");
+            } catch (ValidationException $e) {
+                $this->assertArrayHasKey('rut', $e->errors());
+            }
+        }
+        $this->assertDatabaseMissing('proveedores', ['correo' => 'rut-invalido@example.com']);
+
+        $this->assertSame('9 1234 5678', FormatoHelper::formatearTelefono('+56 9 1234 5678', false));
+        Volt::actingAs(User::factory()->admin()->create())
+            ->test('pages.proveedores.index')
+            ->set('telefono', '+56 9 1234 5678')
+            ->assertSet('telefono', '9 1234 5678');
     }
 
     private function ubicacion(): Ubicacion

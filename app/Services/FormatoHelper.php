@@ -70,7 +70,7 @@ class FormatoHelper
      * Formatea un teléfono chileno con prefijo internacional +56 y 9 dígitos.
      * Ejemplo: +56 9 8765 4321
      */
-    public static function formatearTelefono(?string $telefono): ?string
+    public static function formatearTelefono(?string $telefono, bool $conPrefijo = true): ?string
     {
         if ($telefono === null) {
             return null;
@@ -98,12 +98,12 @@ class FormatoHelper
             $primerDigito = substr($digitos, 0, 1);
             $bloque1 = substr($digitos, 1, 4);
             $bloque2 = substr($digitos, 5, 4);
+            $formateado = "{$primerDigito} {$bloque1} {$bloque2}";
 
-            return "+56 {$primerDigito} {$bloque1} {$bloque2}";
+            return $conPrefijo ? "+56 {$formateado}" : $formateado;
         }
 
-        // Si tiene longitud parcial pero válida, anteponer prefijo
-        return $digitos !== '' ? "+56 {$digitos}" : null;
+        return $digitos !== '' ? ($conPrefijo ? "+56 {$digitos}" : $digitos) : null;
     }
 
     /**

@@ -87,6 +87,18 @@ new #[Layout('layouts.app')] class extends Component
         $this->receptorCredencialRut = \App\Services\FormatoHelper::formatearRut($val) ?? $val;
     }
 
+    protected function reglaRut(): array
+    {
+        return ['required', 'string', function (string $attribute, mixed $value, callable $fail): void {
+            $limpio = FormatoHelper::limpiarRut(is_string($value) ? $value : null);
+            $longitud = $limpio !== null ? strlen($limpio) : 0;
+
+            if ($longitud < 8 || $longitud > 9) {
+                $fail('El RUT debe tener entre 8 y 9 caracteres.');
+            }
+        }];
+    }
+
     public function mount(): void
     {
         Gate::authorize('viewAny', Entrega::class);
@@ -346,7 +358,7 @@ new #[Layout('layouts.app')] class extends Component
         ];
 
         if ($this->receptorTipo === 'estudiante') {
-            $rules['receptorCredencialRut'] = 'required|string|min:4';
+            $rules['receptorCredencialRut'] = $this->reglaRut();
             $rules['credencialVerificada'] = 'accepted';
             $rules['horaDevolucionAcordada'] = 'required|string';
         }
@@ -606,7 +618,7 @@ new #[Layout('layouts.app')] class extends Component
 
         $validationRules = [
             'presencialNombre' => 'required|string|min:3',
-            'presencialRut' => 'required|string|min:4',
+            'presencialRut' => $this->reglaRut(),
             'presencialCredencialVerificada' => 'accepted',
             'presencialHoraDevolucion' => 'required|string',
             'presencialTipoDestino' => 'required|in:sala,laboratorio',

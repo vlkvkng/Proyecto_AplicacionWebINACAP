@@ -59,7 +59,11 @@ new #[Layout('layouts.app')] class extends Component
 
     public function asignaturasDisponibles()
     {
-        return Asignatura::with('carrera')->where('activo', true)->orderBy('nombre')->get();
+        return Asignatura::with('carrera')
+            ->where('activo', true)
+            ->whereIn('carrera_id', $this->carrerasSeleccionadas)
+            ->orderBy('nombre')
+            ->get();
     }
 
     public function abrirModalCrear(): void
@@ -94,10 +98,11 @@ new #[Layout('layouts.app')] class extends Component
     public function guardar(): void
     {
         $rules = [
-            'name' => 'required|string|max:150',
+            'name' => 'required|string|min:3|max:150',
             'email' => [
                 'required',
                 'email',
+                'regex:/^[^@\s]{3,}@/',
                 'max:150',
                 $this->usuarioId ? Rule::unique('usuarios', 'email')->ignore($this->usuarioId) : Rule::unique('usuarios', 'email'),
             ],
@@ -113,7 +118,9 @@ new #[Layout('layouts.app')] class extends Component
 
         $this->validate($rules, [
             'name.required' => 'El nombre del usuario es obligatorio.',
+            'name.min' => 'El nombre del usuario debe contener al menos 3 caracteres.',
             'email.required' => 'El correo institucional es obligatorio.',
+            'email.regex' => 'El usuario del correo debe contener al menos 3 caracteres antes de @.',
             'email.unique' => 'Este correo electrónico ya está registrado en el sistema.',
             'password.required' => 'La contraseña es obligatoria para nuevos usuarios.',
             'password.min' => 'La contraseña debe contener al menos 8 caracteres.',
@@ -147,8 +154,11 @@ new #[Layout('layouts.app')] class extends Component
 
         // Si el usuario es Docente, sincronizar carreras y asignaturas
         if ($this->rol === 'docente') {
+            $idsPermitidos = Asignatura::whereIn('carrera_id', $this->carrerasSeleccionadas)->pluck('id')->map(fn ($id): int => (int) $id)->all();
+            $asignaturasPermitidas = array_values(array_intersect($this->asignaturasSeleccionadas, $idsPermitidos));
+
             $user->carreras()->sync($this->carrerasSeleccionadas);
-            $user->asignaturas()->sync($this->asignaturasSeleccionadas);
+            $user->asignaturas()->sync($asignaturasPermitidas);
         } else {
             $user->carreras()->sync([]);
             $user->asignaturas()->sync([]);
@@ -347,7 +357,7 @@ new #[Layout('layouts.app')] class extends Component
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-32 overflow-y-auto p-2 bg-slate-50 rounded-lg border border-slate-200">
                                 @foreach($this->carrerasDisponibles() as $carrera)
                                     <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                                        <input type="checkbox" wire:model="carrerasSeleccionadas" value="{{ $carrera->id }}" class="rounded text-red-600 focus:ring-red-600">
+                                        <input type="checkbox" wire:model.live="carrerasSeleccionadas" value="{{ $carrera->id }}" class="rounded text-red-600 focus:ring-red-600">
                                         <span>{{ $carrera->codigo }} - {{ $carrera->nombre }}</span>
                                     </label>
                                 @endforeach
@@ -363,7 +373,7 @@ new #[Layout('layouts.app')] class extends Component
                                         <span><strong>{{ $asig->codigo }}:</strong> {{ $asig->nombre }} ({{ $asig->carrera->codigo }})</span>
                                     </label>
                                 @empty
-                                    <div class="text-[11px] text-slate-400 col-span-2 italic">No hay asignaturas registradas. Puede crearlas en Carreras y Presupuesto.</div>
+                                    <div class="text-[11px] text-slate-400 col-span-2 italic">Seleccione al menos una carrera para ver sus talleres habilitados.</div>
                                 @endforelse
                             </div>
                         </div>

@@ -26,6 +26,18 @@ use InvalidArgumentException;
 
 class PrestamoService
 {
+    protected function validarLongitudRut(string $rut): void
+    {
+        $limpio = FormatoHelper::limpiarRut($rut);
+        $longitud = $limpio !== null ? strlen($limpio) : 0;
+
+        if ($longitud < 8 || $longitud > 9) {
+            throw ValidationException::withMessages([
+                'receptor_credencial_rut' => 'El RUT debe tener entre 8 y 9 caracteres.',
+            ]);
+        }
+    }
+
     /**
      * Consulta catálogo unificado de disponibilidad de insumos y equipos (CP-19).
      *
@@ -279,7 +291,7 @@ class PrestamoService
                 ]);
             }
 
-            // Normalización de formato RUT institucional
+            $this->validarLongitudRut($rutLimpio);
             $receptorCredencialRut = FormatoHelper::formatearRut($rutLimpio) ?? $rutLimpio;
 
             if (! $credencialVerificada) {
@@ -493,7 +505,7 @@ class PrestamoService
             ]);
         }
 
-        // Normalización de formato RUT institucional (00.000.000-0)
+        $this->validarLongitudRut($rut);
         $rut = FormatoHelper::formatearRut($rut) ?? $rut;
 
         $credencialVerificada = (bool) ($datosEstudiante['credencial_verificada'] ?? false);

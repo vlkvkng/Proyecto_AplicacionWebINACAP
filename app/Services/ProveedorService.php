@@ -25,6 +25,8 @@ class ProveedorService
      */
     public function registrarProveedor(array $datos): Proveedor
     {
+        $this->validarLongitudRut($datos);
+
         $datosNormalizados = $datos;
         if (! empty($datos['rut'])) {
             $datosNormalizados['rut'] = FormatoHelper::formatearRut($datos['rut']) ?? trim($datos['rut']);
@@ -64,6 +66,8 @@ class ProveedorService
      */
     public function actualizarProveedor(Proveedor $proveedor, array $datos): Proveedor
     {
+        $this->validarLongitudRut($datos);
+
         $datosNormalizados = $datos;
         if (isset($datos['rut'])) {
             $datosNormalizados['rut'] = FormatoHelper::formatearRut($datos['rut']) ?? trim($datos['rut']);
@@ -131,6 +135,27 @@ class ProveedorService
         $proveedor->save();
 
         return $proveedor;
+    }
+
+    protected function validarLongitudRut(array $datos): void
+    {
+        if (! array_key_exists('rut', $datos)) {
+            return;
+        }
+
+        $valor = trim((string) $datos['rut']);
+        if ($valor === '') {
+            return;
+        }
+
+        $limpio = FormatoHelper::limpiarRut($valor);
+        $longitud = $limpio !== null ? strlen($limpio) : 0;
+
+        if ($longitud < 8 || $longitud > 9) {
+            throw ValidationException::withMessages([
+                'rut' => 'El RUT debe tener entre 8 y 9 caracteres.',
+            ]);
+        }
     }
 
     /**

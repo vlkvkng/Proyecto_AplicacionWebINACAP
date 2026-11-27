@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\HitoSiete;
 
+use App\Models\Asignatura;
 use App\Models\Carrera;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -108,6 +109,44 @@ class AdministracionUsuariosViewTest extends TestCase
             'nombre' => 'Nuevo Docente Informática',
             'rol' => 'docente',
         ]);
+    }
+
+    public function test_administrador_no_crea_usuario_con_nombre_o_usuario_de_correo_cortos(): void
+    {
+        Volt::actingAs($this->admin)
+            ->test('pages.administracion.usuarios')
+            ->call('abrirModalCrear')
+            ->set('name', 'A')
+            ->set('email', 'ab@inacap.cl')
+            ->set('password', 'ClaveSegura2026!')
+            ->set('rol', 'docente')
+            ->set('carrerasSeleccionadas', [$this->carrera->id])
+            ->call('guardar')
+            ->assertHasErrors(['name', 'email']);
+
+        $this->assertDatabaseMissing('usuarios', ['email' => 'ab@inacap.cl']);
+    }
+
+    public function test_talleres_mostrados_dependen_de_la_carrera_seleccionada(): void
+    {
+        $otraCarrera = Carrera::create([
+            'codigo' => 'MEC-ING',
+            'nombre' => 'Ingeniería Mecánica',
+            'activa' => true,
+        ]);
+        Asignatura::create(['carrera_id' => $this->carrera->id, 'codigo' => 'INF-TALLER', 'nombre' => 'Taller de Programación', 'activo' => true]);
+        Asignatura::create(['carrera_id' => $otraCarrera->id, 'codigo' => 'MEC-TALLER', 'nombre' => 'Taller de Motores', 'activo' => true]);
+
+        Volt::actingAs($this->admin)
+            ->test('pages.administracion.usuarios')
+            ->call('abrirModalCrear')
+            ->set('rol', 'docente')
+            ->set('carrerasSeleccionadas', [$this->carrera->id])
+            ->assertSee('Taller de Programación')
+            ->assertDontSee('Taller de Motores')
+            ->set('carrerasSeleccionadas', [$otraCarrera->id])
+            ->assertSee('Taller de Motores')
+            ->assertDontSee('Taller de Programación');
     }
 
     public function test_administrador_alterna_estado_activo_y_no_puede_desactivarse_a_si_mismo(): void
