@@ -7,11 +7,15 @@ use App\Models\Devolucion;
 use App\Models\Entrega;
 use App\Models\Equipo;
 use App\Models\Falla;
+use App\Models\Insumo;
+use App\Models\Proveedor;
 use App\Models\SolicitudMaterial;
 use App\Models\Ubicacion;
+use App\Models\UnidadMedida;
 use App\Models\User;
 use App\Services\DashboardMetricasService;
 use Carbon\Carbon;
+use Database\Seeders\MetricasOperativasDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Volt\Volt;
 use Tests\TestCase;
@@ -225,6 +229,42 @@ class AdminMetricasDashboardTest extends TestCase
         $hora10 = collect($distribucion['horas'])->firstWhere('hora_num', 10);
         $this->assertNotNull($hora10);
         $this->assertGreaterThanOrEqual(1, $hora10['total']);
+    }
+
+    public function test_seeder_demo_genera_metricas_visibles_y_no_crea_unidades(): void
+    {
+        for ($i = 1; $i <= 6; $i++) {
+            Equipo::create([
+                'codigo_barras' => 'EQ-MET-DEMO-'.$i,
+                'nombre' => 'Equipo Demo '.$i,
+                'marca' => 'Demo',
+                'modelo' => 'M'.$i,
+                'numero_serie' => 'SN-MET-DEMO-'.$i,
+                'estado' => 'disponible',
+                'ubicacion_id' => $this->ubicacion->id,
+            ]);
+        }
+
+        Insumo::create(['codigo_barras' => 'INS-MET-DEMO-1', 'nombre' => 'Insumo Demo Unidad', 'unidad' => 'unidad', 'es_retornable' => false, 'stock_actual' => 100, 'stock_minimo' => 10, 'stock_minimo_clases' => 0, 'ubicacion_id' => $this->ubicacion->id]);
+        Insumo::create(['codigo_barras' => 'INS-MET-DEMO-2', 'nombre' => 'Insumo Demo Bobina', 'unidad' => 'bobina', 'es_retornable' => false, 'stock_actual' => 20, 'stock_minimo' => 2, 'stock_minimo_clases' => 0, 'ubicacion_id' => $this->ubicacion->id]);
+        Proveedor::create(['razon_social' => 'Proveedor Demo Métricas', 'rut' => '76.999.888-1', 'correo' => 'demo@metricas.cl', 'telefono' => '+56 9 1234 5678', 'tipo' => 'ambos', 'activo' => true]);
+
+        $unidadesAntes = UnidadMedida::count();
+        $this->seed(MetricasOperativasDemoSeeder::class);
+
+        $this->assertSame($unidadesAntes, UnidadMedida::count());
+        $this->assertSame(8, Entrega::count());
+        $this->assertSame(5, Devolucion::count());
+
+        $metricas = app(DashboardMetricasService::class);
+        $resumen = $metricas->obtenerResumenGeneral('30_dias');
+        $this->assertSame(8, $resumen['total_prestamos']);
+        $this->assertSame(6, $resumen['total_fallas']);
+        $this->assertGreaterThan(0, $metricas->obtenerTopMateriales(5, '30_dias')['insumos']->count());
+        $this->assertSame(3, $metricas->obtenerMetricasPuntualidadEstudiantes('30_dias')['retrasos_activos']);
+
+        $this->seed(MetricasOperativasDemoSeeder::class);
+        $this->assertSame(8, Entrega::count());
     }
 
     public function test_encargado_panol_y_docente_no_ven_el_panel_analitico_ni_acceden_a_metricas(): void
