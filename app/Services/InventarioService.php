@@ -6,9 +6,12 @@ use App\Models\Compra;
 use App\Models\Insumo;
 use App\Models\MovimientoInventario;
 use App\Models\Ubicacion;
+use App\Models\UnidadMedida;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
@@ -30,6 +33,13 @@ class InventarioService
     public function registrarInsumo(array $datos): Insumo
     {
         $this->validarDatosInsumo($datos);
+        foreach (['stock_actual', 'stock_minimo', 'stock_minimo_clases'] as $campo) {
+            app(CatalogoService::class)->validarCantidad($datos['unidad'], (float) ($datos[$campo] ?? 0), $campo);
+        }
+        $unidad = UnidadMedida::where('clave', mb_strtolower(trim($datos['unidad'])))->first();
+        if ($unidad && ! $unidad->activo) {
+            throw ValidationException::withMessages(['unidad' => 'La unidad seleccionada está inactiva.']);
+        }
 
         return Insumo::create([
             'codigo_barras' => trim($datos['codigo_barras']),
@@ -38,6 +48,7 @@ class InventarioService
             'es_retornable' => (bool) ($datos['es_retornable'] ?? false),
             'stock_actual' => max(0, (float) ($datos['stock_actual'] ?? 0)),
             'stock_minimo' => max(0, (float) ($datos['stock_minimo'] ?? 0)),
+            'stock_minimo_clases' => (float) ($datos['stock_minimo_clases'] ?? 0),
             'ubicacion_id' => $datos['ubicacion_id'],
         ]);
     }
@@ -66,6 +77,47 @@ class InventarioService
         return $insumo->fresh(['ubicacion']);
     }
 
+    public function configurarUmbrales(Insumo $insumo, array $datos): Insumo
+    {
+        Gate::authorize('update', $insumo);
+        $validado = Validator::make($datos, [
+            'stock_minimo' => 'required|numeric|min:0|max:99999999.99',
+            'stock_minimo_clases' => 'required|numeric|min:0|max:99999999.99',
+        ])->validate();
+        foreach ($validado as $campo => $valor) {
+            app(CatalogoService::class)->validarCantidad($insumo->unidad, (float) $valor, $campo);
+        }
+
+        return DB::transaction(function () use ($insumo, $validado) {
+            $bloqueado = Insumo::whereKey($insumo->id)->lockForUpdate()->firstOrFail();
+            $bloqueado->update($validado);
+
+            return $bloqueado->fresh();
+        });
+    }
+
+    public function registrarAjusteConUmbrales(
+        Insumo $insumo,
+        ?float $nuevoStock,
+        User $usuario,
+        string $justificacion,
+        array $umbrales
+    ): ?MovimientoInventario {
+        Gate::authorize('ajustarStock', $insumo);
+        Gate::authorize('update', $insumo);
+
+        return DB::transaction(function () use ($insumo, $nuevoStock, $usuario, $justificacion, $umbrales) {
+            $bloqueado = Insumo::whereKey($insumo->id)->lockForUpdate()->firstOrFail();
+            $this->configurarUmbrales($bloqueado, $umbrales);
+
+            if ($nuevoStock === null || $nuevoStock === (float) $bloqueado->stock_actual) {
+                return null;
+            }
+
+            return $this->registrarAjuste($bloqueado, $nuevoStock, $usuario, $justificacion);
+        });
+    }
+
     /**
      * Registra un ingreso de insumo al stock (por compra o ingreso manual) (CP-13).
      *
@@ -80,6 +132,7 @@ class InventarioService
         ?int $solicitudId = null
     ): MovimientoInventario {
         $this->validarCantidadPositiva($cantidad);
+        app(CatalogoService::class)->validarCantidad($insumo->unidad, $cantidad, 'cantidadMovimiento');
 
         $tiposValidos = ['ingreso_compra', 'ingreso_manual', 'reingreso_devolucion'];
         if (! in_array($tipo, $tiposValidos, true)) {
@@ -122,6 +175,7 @@ class InventarioService
         ?int $solicitudId = null
     ): MovimientoInventario {
         $this->validarCantidadPositiva($cantidad);
+        app(CatalogoService::class)->validarCantidad($insumo->unidad, $cantidad, 'cantidadMovimiento');
 
         $tiposValidos = ['salida_prestamo', 'salida_consumo'];
         if (! in_array($tipo, $tiposValidos, true)) {
@@ -170,6 +224,7 @@ class InventarioService
         if ($nuevoStock < 0) {
             throw new InvalidArgumentException('El stock resultante de un ajuste no puede ser negativo.');
         }
+        app(CatalogoService::class)->validarCantidad($insumo->unidad, $nuevoStock, 'cantidadMovimiento');
 
         if (trim($justificacion) === '') {
             throw new InvalidArgumentException('Debe ingresar una justificación para el ajuste de inventario.');
