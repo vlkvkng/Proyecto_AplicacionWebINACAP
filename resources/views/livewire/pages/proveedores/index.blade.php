@@ -1,16 +1,24 @@
 <?php
 
 use App\Models\Carrera;
+use App\Models\AreaProveedor;
+use App\Services\CatalogoService;
 use App\Models\Proveedor;
 use App\Services\ProveedorService;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
+use Livewire\WithPagination;
 
 new #[Layout('layouts.app')] class extends Component
 {
+    use WithPagination;
+
     public string $buscar = '';
+    public ?int $filtroAreaId = null;
+    public array $areasSeleccionadas = [];
+    public string $nuevaArea = '';
     public string $filtroTipo = '';
     public ?int $filtroCarreraId = null;
     public bool $soloActivos = false;
@@ -30,6 +38,26 @@ new #[Layout('layouts.app')] class extends Component
     public function mount(): void
     {
         Gate::authorize('viewAny', Proveedor::class);
+    }
+
+    public function updated($propiedad): void
+    {
+        if (in_array($propiedad, ['buscar', 'filtroTipo', 'filtroCarreraId', 'filtroAreaId', 'soloActivos'], true)) {
+            $this->resetPage();
+        }
+    }
+
+    public function areas()
+    {
+        return AreaProveedor::where(fn ($q) => $q->where('activo', true)->orWhereIn('id', $this->areasSeleccionadas))->orderBy('nombre')->get();
+    }
+
+    public function agregarArea(CatalogoService $service): void
+    {
+        $this->validate(['nuevaArea' => 'required|string|max:255']);
+        $area = $service->guardar('areas', ['nombre' => $this->nuevaArea]);
+        $this->areasSeleccionadas[] = (string) $area->id;
+        $this->nuevaArea = '';
     }
 
     public function updatedRut(string $val): void
@@ -52,7 +80,8 @@ new #[Layout('layouts.app')] class extends Component
     public function abrirModalCrear(): void
     {
         Gate::authorize('create', Proveedor::class);
-        $this->reset(['proveedorId', 'razon_social', 'rut', 'correo', 'telefono', 'carrerasSeleccionadas']);
+        $this->reset(['proveedorId', 'razon_social', 'rut', 'correo', 'telefono', 'carrerasSeleccionadas', 'areasSeleccionadas', 'nuevaArea']);
+        $this->resetValidation();
         $this->tipo = 'insumos';
         $this->activo = true;
         $this->esGeneral = true;
@@ -61,7 +90,7 @@ new #[Layout('layouts.app')] class extends Component
 
     public function abrirModalEditar(int $id): void
     {
-        $p = Proveedor::with('carreras')->findOrFail($id);
+        $p = Proveedor::with(['carreras', 'areas'])->findOrFail($id);
         Gate::authorize('update', $p);
         $this->proveedorId = $p->id;
         $this->razon_social = $p->razon_social;
@@ -72,12 +101,17 @@ new #[Layout('layouts.app')] class extends Component
         $this->activo = $p->activo;
         $this->carrerasSeleccionadas = $p->carreras->pluck('id')->map(fn ($cid) => (string) $cid)->toArray();
         $this->esGeneral = empty($this->carrerasSeleccionadas);
+        $this->areasSeleccionadas = $p->areas->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $this->resetValidation();
         $this->mostrarModalCrear = true;
     }
 
     public function proveedores(ProveedorService $service)
     {
-        $query = Proveedor::with('carreras');
+        $query = Proveedor::with(['carreras', 'areas']);
+        if ($this->filtroAreaId) {
+            $query->whereHas('areas', fn ($q) => $q->where('areas_proveedor.id', $this->filtroAreaId));
+        }
 
         if (trim($this->buscar) !== '') {
             $t = '%' . trim($this->buscar) . '%';
@@ -128,6 +162,7 @@ new #[Layout('layouts.app')] class extends Component
                     'tipo' => $this->tipo,
                     'activo' => $this->activo,
                     'carreras_ids' => $carrerasIds,
+                    'areas_ids' => array_map('intval', $this->areasSeleccionadas),
                 ]);
                 session()->flash('mensaje', "Proveedor {$p->razon_social} actualizado exitosamente.");
             } else {
@@ -140,6 +175,7 @@ new #[Layout('layouts.app')] class extends Component
                     'tipo' => $this->tipo,
                     'activo' => $this->activo,
                     'carreras_ids' => $carrerasIds,
+                    'areas_ids' => array_map('intval', $this->areasSeleccionadas),
                 ]);
                 session()->flash('mensaje', 'Proveedor registrado exitosamente.');
             }
@@ -176,16 +212,25 @@ new #[Layout('layouts.app')] class extends Component
                     <h2 class="text-xl font-bold text-gray-800">Proveedores</h2>
                     <p class="text-sm text-gray-500">Contactos comerciales, rubros y especialidad por carrera académica.</p>
                 </div>
+                <div class="flex flex-wrap items-center gap-2">
                 <button
                     wire:click="abrirModalCrear"
                     class="px-4 py-2 bg-red-700 hover:bg-red-800 text-white font-medium text-sm rounded-md shadow focus:outline-none transition"
                 >
                     + Registrar Proveedor
                 </button>
+                </div>
             </div>
 
             <!-- Filtros -->
-            <div class="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-6">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+                <div>
+                    <label for="proveedores-area" class="block text-xs font-semibold text-gray-600 uppercase mb-1">Área comercial</label>
+                    <select id="proveedores-area" wire:model.live="filtroAreaId" class="w-full border-gray-300 rounded-md text-sm">
+                        <option value="">Todas las áreas</option>
+                        @foreach($this->areas() as $area)<option value="{{ $area->id }}">{{ $area->nombre }}</option>@endforeach
+                    </select>
+                </div>
                 <div>
                     <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Buscar</label>
                     <input
@@ -228,22 +273,24 @@ new #[Layout('layouts.app')] class extends Component
             </div>
 
             <!-- Tabla -->
-            <div class="overflow-x-auto border border-gray-200 rounded-lg">
+            @php $proveedores = $this->proveedores(app(\App\Services\ProveedorService::class)); @endphp
+            <div class="max-h-[60vh] overflow-auto overscroll-contain border border-gray-200 rounded-lg" tabindex="0" role="region" aria-label="Listado de proveedores">
                 <table class="min-w-full divide-y divide-gray-200 text-sm">
-                    <thead class="bg-gray-50 text-gray-700 font-semibold uppercase text-xs">
+                    <thead class="sticky top-0 z-10 bg-gray-50 text-gray-700 font-semibold uppercase text-xs">
                         <tr>
                             <th class="px-4 py-3 text-left">Razón Social</th>
                             <th class="px-4 py-3 text-left">RUT</th>
                             <th class="px-4 py-3 text-left">Contacto / Correo</th>
                             <th class="px-4 py-3 text-left">Rubro</th>
+                            <th class="px-4 py-3 text-left">Áreas</th>
                             <th class="px-4 py-3 text-left">Carreras Vinculadas</th>
                             <th class="px-4 py-3 text-center">Estado</th>
                             <th class="px-4 py-3 text-right">Acciones</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200 bg-white">
-                        @forelse($this->proveedores(app(\App\Services\ProveedorService::class)) as $p)
-                            <tr class="hover:bg-gray-50">
+                        @forelse($proveedores as $p)
+                            <tr wire:key="proveedor-{{ $p->id }}" class="hover:bg-gray-50">
                                 <td class="px-4 py-3 font-medium text-gray-900">{{ $p->razon_social }}</td>
                                 <td class="px-4 py-3 text-gray-600">{{ $p->rut }}</td>
                                 <td class="px-4 py-3 text-gray-600">
@@ -260,6 +307,9 @@ new #[Layout('layouts.app')] class extends Component
                                     @else
                                         <span class="px-2 py-0.5 rounded text-xs font-medium bg-teal-100 text-teal-800">Insumos & Mant.</span>
                                     @endif
+                                </td>
+                                <td class="px-4 py-3">
+                                    <div class="flex flex-wrap gap-1">@forelse($p->areas as $area)<span class="px-2 py-0.5 rounded bg-red-50 text-red-800 text-xs">{{ $area->nombre }}</span>@empty<span class="text-gray-400 text-xs">Sin área asignada</span>@endforelse</div>
                                 </td>
                                 <td class="px-4 py-3">
                                     @if($p->carreras->isEmpty())
@@ -300,7 +350,7 @@ new #[Layout('layouts.app')] class extends Component
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="7" class="px-4 py-8 text-center text-gray-400">
+                                <td colspan="8" class="px-4 py-8 text-center text-gray-400">
                                     No se encontraron proveedores que coincidan con la búsqueda.
                                 </td>
                             </tr>
@@ -308,12 +358,13 @@ new #[Layout('layouts.app')] class extends Component
                     </tbody>
                 </table>
             </div>
+            <div class="mt-4">{{ $proveedores->links() }}</div>
         </div>
 
         <!-- Modal Crear/Editar Proveedor -->
         @if($mostrarModalCrear)
             <div class="fixed inset-0 z-50 overflow-y-auto bg-gray-900 bg-opacity-50 flex items-center justify-center p-4">
-                <div class="bg-white rounded-lg shadow-xl max-w-lg w-full p-6 space-y-4">
+                <div class="bg-white rounded-lg shadow-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
                     <div class="flex justify-between items-center border-b pb-2">
                         <h3 class="text-lg font-bold text-gray-800">
                             {{ $proveedorId ? 'Modificar Proveedor' : 'Registrar Nuevo Proveedor' }}
@@ -383,6 +434,20 @@ new #[Layout('layouts.app')] class extends Component
                                 </label>
                             </div>
                         </div>
+
+                        <fieldset class="border-t pt-3 space-y-3">
+                            <legend class="text-xs font-bold text-gray-700 uppercase">Áreas comerciales (puede seleccionar varias)</legend>
+                            <div class="grid grid-cols-2 gap-2 max-h-36 overflow-y-auto">
+                                @foreach($this->areas() as $area)
+                                    <label class="flex items-center gap-2 text-sm"><input type="checkbox" wire:model="areasSeleccionadas" value="{{ $area->id }}" class="rounded text-red-700 border-gray-300">{{ $area->nombre }}{{ $area->activo ? '' : ' (Inactiva)' }}</label>
+                                @endforeach
+                            </div>
+                            @error('areas_ids') <p class="text-xs text-red-700">{{ $message }}</p> @enderror
+                            @error('areas_ids.*') <p class="text-xs text-red-700">{{ $message }}</p> @enderror
+                            <div class="flex gap-2"><input wire:model="nuevaArea" aria-label="Nueva área comercial" placeholder="Nueva área" class="w-full rounded-md border-gray-300 text-sm"><button type="button" wire:click="agregarArea" class="text-red-700 text-sm whitespace-nowrap">Agregar área</button></div>
+                            @error('nuevaArea') <p class="text-xs text-red-700">{{ $message }}</p> @enderror
+                            @error('clave') <p class="text-xs text-red-700">{{ $message }}</p> @enderror
+                        </fieldset>
 
                         <!-- Asignación de Carreras / Especialidades -->
                         <div class="border-t pt-3 space-y-2">

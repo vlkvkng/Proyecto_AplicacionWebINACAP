@@ -4,6 +4,9 @@ namespace App\Services;
 
 use App\Models\Proveedor;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class ProveedorService
@@ -32,20 +35,26 @@ class ProveedorService
 
         $this->validarDatosProveedor($datosNormalizados);
 
-        $proveedor = Proveedor::create([
-            'razon_social' => trim($datosNormalizados['razon_social']),
-            'rut' => trim($datosNormalizados['rut']),
-            'correo' => strtolower(trim($datosNormalizados['correo'])),
-            'telefono' => isset($datosNormalizados['telefono']) ? trim($datosNormalizados['telefono']) : null,
-            'tipo' => $datosNormalizados['tipo'],
-            'activo' => (bool) ($datosNormalizados['activo'] ?? true),
-        ]);
+        return DB::transaction(function () use ($datos, $datosNormalizados) {
+            $proveedor = Proveedor::create([
+                'razon_social' => trim($datosNormalizados['razon_social']),
+                'rut' => trim($datosNormalizados['rut']),
+                'correo' => strtolower(trim($datosNormalizados['correo'])),
+                'telefono' => isset($datosNormalizados['telefono']) ? trim($datosNormalizados['telefono']) : null,
+                'tipo' => $datosNormalizados['tipo'],
+                'activo' => (bool) ($datosNormalizados['activo'] ?? true),
+            ]);
 
-        if (isset($datos['carreras_ids']) && is_array($datos['carreras_ids'])) {
-            $proveedor->carreras()->sync($datos['carreras_ids']);
-        }
+            if (isset($datos['carreras_ids']) && is_array($datos['carreras_ids'])) {
+                $proveedor->carreras()->sync($datos['carreras_ids']);
+            }
 
-        return $proveedor;
+            if (array_key_exists('areas_ids', $datos)) {
+                $proveedor->areas()->sync($datos['areas_ids']);
+            }
+
+            return $proveedor;
+        });
     }
 
     /**
@@ -65,20 +74,26 @@ class ProveedorService
 
         $this->validarDatosProveedor($datosNormalizados, $proveedor->id);
 
-        $proveedor->update([
-            'razon_social' => isset($datosNormalizados['razon_social']) ? trim($datosNormalizados['razon_social']) : $proveedor->razon_social,
-            'rut' => isset($datosNormalizados['rut']) ? trim($datosNormalizados['rut']) : $proveedor->rut,
-            'correo' => isset($datosNormalizados['correo']) ? strtolower(trim($datosNormalizados['correo'])) : $proveedor->correo,
-            'telefono' => array_key_exists('telefono', $datosNormalizados) ? ($datosNormalizados['telefono'] ? trim($datosNormalizados['telefono']) : null) : $proveedor->telefono,
-            'tipo' => $datosNormalizados['tipo'] ?? $proveedor->tipo,
-            'activo' => isset($datosNormalizados['activo']) ? (bool) $datosNormalizados['activo'] : $proveedor->activo,
-        ]);
+        return DB::transaction(function () use ($proveedor, $datos, $datosNormalizados) {
+            $proveedor->update([
+                'razon_social' => isset($datosNormalizados['razon_social']) ? trim($datosNormalizados['razon_social']) : $proveedor->razon_social,
+                'rut' => isset($datosNormalizados['rut']) ? trim($datosNormalizados['rut']) : $proveedor->rut,
+                'correo' => isset($datosNormalizados['correo']) ? strtolower(trim($datosNormalizados['correo'])) : $proveedor->correo,
+                'telefono' => array_key_exists('telefono', $datosNormalizados) ? ($datosNormalizados['telefono'] ? trim($datosNormalizados['telefono']) : null) : $proveedor->telefono,
+                'tipo' => $datosNormalizados['tipo'] ?? $proveedor->tipo,
+                'activo' => isset($datosNormalizados['activo']) ? (bool) $datosNormalizados['activo'] : $proveedor->activo,
+            ]);
 
-        if (array_key_exists('carreras_ids', $datos) && is_array($datos['carreras_ids'])) {
-            $proveedor->carreras()->sync($datos['carreras_ids']);
-        }
+            if (array_key_exists('carreras_ids', $datos) && is_array($datos['carreras_ids'])) {
+                $proveedor->carreras()->sync($datos['carreras_ids']);
+            }
 
-        return $proveedor->fresh();
+            if (array_key_exists('areas_ids', $datos)) {
+                $proveedor->areas()->sync($datos['areas_ids']);
+            }
+
+            return $proveedor->fresh();
+        });
     }
 
     /**
@@ -126,6 +141,13 @@ class ProveedorService
     protected function validarDatosProveedor(array $datos, ?int $excluirId = null): void
     {
         $errores = [];
+
+        Validator::make($datos, [
+            'areas_ids' => 'sometimes|array',
+            'areas_ids.*' => ['integer', 'distinct', Rule::exists('areas_proveedor', 'id')->where(fn ($query) => $query->where('activo', true)->orWhereIn('id', DB::table('area_proveedor')->where('proveedor_id', $excluirId ?? 0)->pluck('area_id')))],
+            'carreras_ids' => 'sometimes|array',
+            'carreras_ids.*' => ['integer', 'distinct', Rule::exists('carreras', 'id')],
+        ])->validate();
 
         if (empty($datos['razon_social']) || trim($datos['razon_social']) === '') {
             $errores['razon_social'] = 'La razón social del proveedor es obligatoria.';

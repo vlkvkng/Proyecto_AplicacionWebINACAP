@@ -68,6 +68,11 @@ class Proveedor extends Model
             });
     }
 
+    public function areas(): BelongsToMany
+    {
+        return $this->belongsToMany(AreaProveedor::class, 'area_proveedor', 'proveedor_id', 'area_id')->withTimestamps();
+    }
+
     public function scopeParaMantenimiento($query)
     {
         return $query->where('activo', true)->whereIn('tipo', ['mantenimiento', 'ambos']);
