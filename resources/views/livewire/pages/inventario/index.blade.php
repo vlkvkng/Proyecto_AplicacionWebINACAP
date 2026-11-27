@@ -3,6 +3,7 @@
 use App\Models\Insumo;
 use App\Models\UnidadMedida;
 use App\Services\CatalogoService;
+use App\Services\FormatoHelper;
 use App\Models\MovimientoInventario;
 use App\Models\Ubicacion;
 use App\Services\InventarioService;
@@ -87,7 +88,7 @@ new #[Layout('layouts.app')] class extends Component
 
     public function pasoUnidad(string $unidad): string
     {
-        return UnidadMedida::where('clave', mb_strtolower(trim($unidad)))->value('permite_decimales') ? '0.01' : '1';
+        return UnidadMedida::permiteDecimalesPara($unidad) ? '0.01' : '1';
     }
 
     public function agregarUnidad(CatalogoService $service): void
@@ -295,8 +296,8 @@ new #[Layout('layouts.app')] class extends Component
                                     @endif
                                 </div>
                                 <div class="flex items-center gap-2 pt-1 text-xs">
-                                    <span class="text-red-700 font-extrabold">Stock: {{ (float)$critico->stock_actual }} {{ $critico->unidad }}</span>
-                                    <span class="text-slate-400">/ Mín: {{ (float)$critico->stock_minimo }}</span>
+                                    <span class="text-red-700 font-extrabold">Stock: {{ FormatoHelper::formatearCantidad($critico->stock_actual, UnidadMedida::permiteDecimalesPara($critico->unidad)) }} {{ $critico->unidad }}</span>
+                                    <span class="text-slate-400">/ Mín: {{ FormatoHelper::formatearCantidad($critico->stock_minimo, UnidadMedida::permiteDecimalesPara($critico->unidad)) }}</span>
                                 </div>
                             </div>
 
@@ -395,13 +396,13 @@ new #[Layout('layouts.app')] class extends Component
                                                 <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
                                             </svg>
                                         @endif
-                                        {{ (float) $ins->stock_actual }}
+                                        {{ FormatoHelper::formatearCantidad($ins->stock_actual, UnidadMedida::permiteDecimalesPara($ins->unidad)) }}
                                     </span>
                                 </td>
                                 <td class="px-6 py-4 text-center text-xs text-gray-500 whitespace-nowrap">
-                                    {{ (float) $ins->stock_minimo }}
+                                    {{ FormatoHelper::formatearCantidad($ins->stock_minimo, UnidadMedida::permiteDecimalesPara($ins->unidad)) }}
                                 </td>
-                                <td class="px-6 py-4 text-center text-xs text-gray-500">{{ $ins->es_retornable ? (float) $ins->stock_minimo_clases : 'No aplica' }}</td>
+                                <td class="px-6 py-4 text-center text-xs text-gray-500">{{ $ins->es_retornable ? FormatoHelper::formatearCantidad($ins->stock_minimo_clases, UnidadMedida::permiteDecimalesPara($ins->unidad)) : 'No aplica' }}</td>
                                 <td class="px-6 py-4 text-center whitespace-nowrap">
                                     @if($ins->es_retornable)
                                         <span class="inline-flex px-2 py-0.5 text-xs font-medium rounded bg-purple-100 text-purple-800">Retornable</span>
@@ -535,7 +536,7 @@ new #[Layout('layouts.app')] class extends Component
                 @enderror
 
                 <div>
-                    <p class="mb-2 text-sm text-gray-600">Stock actual: {{ (float) $insumoMovimiento?->stock_actual }} {{ $insumoMovimiento?->unidad }}</p>
+                    <p class="mb-2 text-sm text-gray-600">Stock actual: {{ FormatoHelper::formatearCantidad($insumoMovimiento?->stock_actual, UnidadMedida::permiteDecimalesPara($insumoMovimiento?->unidad)) }} {{ $insumoMovimiento?->unidad }}</p>
                     <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">
                         {{ $tipoOperacion === 'ajuste' ? 'Nuevo Stock Físico Verificado' : 'Cantidad a Mover' }}
                         ({{ $insumoMovimiento?->unidad }})

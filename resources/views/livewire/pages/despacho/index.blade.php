@@ -9,6 +9,8 @@ use App\Models\Entrega;
 use App\Models\Equipo;
 use App\Models\Insumo;
 use App\Models\SolicitudMaterial;
+use App\Models\UnidadMedida;
+use App\Services\FormatoHelper;
 use App\Services\PrestamoService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
@@ -256,7 +258,8 @@ new #[Layout('layouts.app')] class extends Component
         $insumo = Insumo::with('ubicacion')->where('codigo_barras', $codigo)->first();
         if ($insumo) {
             $tipo = $insumo->es_retornable ? 'Retornable' : 'Consumible';
-            $this->resultadoEscaneo = "Insumo encontrado: {$insumo->nombre} (Stock: {$insumo->stock_actual} {$insumo->unidad}, {$tipo}) en {$insumo->ubicacion->nombre}.";
+            $stock = FormatoHelper::formatearCantidad($insumo->stock_actual, UnidadMedida::permiteDecimalesPara($insumo->unidad));
+            $this->resultadoEscaneo = "Insumo encontrado: {$insumo->nombre} (Stock: {$stock} {$insumo->unidad}, {$tipo}) en {$insumo->ubicacion->nombre}.";
             $this->escaneoCodigoBarras = '';
             return;
         }
@@ -565,9 +568,11 @@ new #[Layout('layouts.app')] class extends Component
 
             if ($insumo->es_retornable) {
                 $stockMinimoClases = (float) ($insumo->stock_minimo_clases ?? 2);
-                $paso = \App\Models\UnidadMedida::where('clave', mb_strtolower(trim($insumo->unidad)))->value('permite_decimales') ? 0.01 : 1.0;
+                $paso = UnidadMedida::permiteDecimalesPara($insumo->unidad) ? 0.01 : 1.0;
                 if (((float) $insumo->stock_actual - $stockMinimoClases) < $paso) {
-                    $this->errorModalPresencial = "Stock reservado para clases: El insumo retornable '{$insumo->nombre}' cuenta con {$insumo->stock_actual} unidades, de las cuales {$stockMinimoClases} están reservadas para docencia. No es posible prestar a estudiantes.";
+                    $stock = FormatoHelper::formatearCantidad($insumo->stock_actual, UnidadMedida::permiteDecimalesPara($insumo->unidad));
+                    $reserva = FormatoHelper::formatearCantidad($stockMinimoClases, UnidadMedida::permiteDecimalesPara($insumo->unidad));
+                    $this->errorModalPresencial = "Stock reservado para clases: El insumo retornable '{$insumo->nombre}' cuenta con {$stock} unidades, de las cuales {$reserva} están reservadas para docencia. No es posible prestar a estudiantes.";
                     return;
                 }
             }
@@ -580,7 +585,7 @@ new #[Layout('layouts.app')] class extends Component
                 'cantidad' => min(1.0, (float) $insumo->stock_actual - ($insumo->es_retornable ? (float) $insumo->stock_minimo_clases : 0)),
                 'es_retornable' => (bool) $insumo->es_retornable,
                 'unidad' => $insumo->unidad,
-                'paso' => \App\Models\UnidadMedida::where('clave', mb_strtolower(trim($insumo->unidad)))->value('permite_decimales') ? '0.01' : '1',
+                'paso' => UnidadMedida::permiteDecimalesPara($insumo->unidad) ? '0.01' : '1',
             ];
         }
     }
@@ -700,7 +705,9 @@ new #[Layout('layouts.app')] class extends Component
                 $reserva = (float) ($ins->stock_minimo_clases ?? 2);
                 $paso = $unidades->get(mb_strtolower(trim($ins->unidad)), false) ? 0.01 : 1.0;
                 $ins->bloqueado_para_estudiante = ((float) $ins->stock_actual - $reserva) < $paso;
-                $ins->motivo_bloqueo = $ins->bloqueado_para_estudiante ? "Reserva clases ({$ins->stock_actual}/{$reserva})" : null;
+                $ins->motivo_bloqueo = $ins->bloqueado_para_estudiante
+                    ? 'Reserva clases ('.FormatoHelper::formatearCantidad($ins->stock_actual, UnidadMedida::permiteDecimalesPara($ins->unidad)).'/'.FormatoHelper::formatearCantidad($reserva, UnidadMedida::permiteDecimalesPara($ins->unidad)).')'
+                    : null;
             } else {
                 $ins->bloqueado_para_estudiante = false;
                 $ins->motivo_bloqueo = null;
@@ -998,12 +1005,12 @@ new #[Layout('layouts.app')] class extends Component
                                                     {{ $det->equipo->nombre ?? $det->insumo->nombre }}
                                                     <span class="text-slate-400 font-mono text-[11px]">({{ $det->equipo->codigo_barras ?? $det->insumo->codigo_barras }})</span>
                                                 </td>
-                                                <td class="py-2 px-3 text-center font-bold">{{ (float)$det->cantidad_solicitada }}</td>
+                                                <td class="py-2 px-3 text-center font-bold">{{ FormatoHelper::formatearCantidad($det->cantidad_solicitada, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}</td>
                                                 <td class="py-2 px-3 text-center font-bold {{ (float)$det->cantidad_entregada > 0 ? 'text-blue-600' : 'text-slate-400' }}">
-                                                    {{ (float)$det->cantidad_entregada }}
+                                                    {{ FormatoHelper::formatearCantidad($det->cantidad_entregada, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}
                                                 </td>
                                                 <td class="py-2 px-3 text-center font-bold {{ (float)$det->cantidad_devuelta > 0 ? 'text-emerald-600' : 'text-slate-400' }}">
-                                                    {{ (float)$det->cantidad_devuelta }}
+                                                    {{ FormatoHelper::formatearCantidad($det->cantidad_devuelta, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}
                                                 </td>
                                                 <td class="py-2 px-3 text-center">
                                                     <span class="px-2 py-0.5 rounded text-[10px] font-semibold
@@ -1743,7 +1750,7 @@ new #[Layout('layouts.app')] class extends Component
                                     <div class="py-1.5 px-2 flex items-center justify-between hover:bg-slate-50 text-xs">
                                         <div class="flex-1 min-w-0 pr-2">
                                             <span class="font-semibold text-slate-800">{{ $ins->nombre }}</span>
-                                            <span class="text-slate-400 text-[10px] ml-1">({{ $ins->codigo_barras }} · Stock: {{ $ins->stock_actual }} {{ $ins->unidad }})</span>
+                                            <span class="text-slate-400 text-[10px] ml-1">({{ $ins->codigo_barras }} · Stock: {{ FormatoHelper::formatearCantidad($ins->stock_actual, UnidadMedida::permiteDecimalesPara($ins->unidad)) }} {{ $ins->unidad }})</span>
                                             <span class="text-[9px] px-1 py-0.5 rounded {{ $ins->es_retornable ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-700' }}">
                                                 {{ $ins->es_retornable ? 'Retornable' : 'Consumible' }}
                                             </span>

@@ -5,7 +5,9 @@ use App\Models\Equipo;
 use App\Models\Insumo;
 use App\Models\SolicitudMaterial;
 use App\Models\Ubicacion;
+use App\Models\UnidadMedida;
 use App\Services\FallaService;
+use App\Services\FormatoHelper;
 use App\Services\PrestamoService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -653,7 +655,7 @@ new #[Layout('layouts.app')] class extends Component
                                         <div>
                                             <div class="font-semibold text-gray-800">{{ $ins->nombre }}</div>
                                             <div class="text-[11px] text-gray-500">
-                                                Stock: <span class="font-bold {{ (float)$ins->stock_actual <= (float)$ins->stock_minimo ? 'text-amber-600' : 'text-emerald-600' }}">{{ $ins->stock_actual }} {{ $ins->unidad }}</span>
+                                                Stock: <span class="font-bold {{ (float)$ins->stock_actual <= (float)$ins->stock_minimo ? 'text-amber-600' : 'text-emerald-600' }}">{{ FormatoHelper::formatearCantidad($ins->stock_actual, UnidadMedida::permiteDecimalesPara($ins->unidad)) }} {{ $ins->unidad }}</span>
                                                 &bull;
                                                 @if($ins->es_retornable)
                                                     <span class="text-indigo-600 font-medium">Retornable</span>
@@ -766,7 +768,7 @@ new #[Layout('layouts.app')] class extends Component
                                             @if($det->equipo)
                                                 Equipo: <strong class="text-gray-800">{{ $det->equipo->nombre }}</strong> ({{ $det->equipo->codigo_barras }})
                                             @elseif($det->insumo)
-                                                Insumo: <strong class="text-gray-800">{{ $det->insumo->nombre }}</strong> &times; {{ (float)$det->cantidad_solicitada }} {{ $det->insumo->unidad }}
+                                                Insumo: <strong class="text-gray-800">{{ $det->insumo->nombre }}</strong> &times; {{ FormatoHelper::formatearCantidad($det->cantidad_solicitada, UnidadMedida::permiteDecimalesPara($det->insumo->unidad)) }} {{ $det->insumo->unidad }}
                                             @endif
                                             @if($det->estado_devolucion === 'pendiente')
                                                 <span class="text-purple-600 font-semibold">[Devolución pendiente]</span>
@@ -1186,12 +1188,12 @@ new #[Layout('layouts.app')] class extends Component
                                                 <td class="py-2 px-3 text-gray-800 font-medium">
                                                     {{ $det->equipo->nombre ?? $det->insumo->nombre }}
                                                 </td>
-                                                <td class="py-2 px-3 text-center">{{ (float)$det->cantidad_solicitada }}</td>
+                                                <td class="py-2 px-3 text-center">{{ FormatoHelper::formatearCantidad($det->cantidad_solicitada, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}</td>
                                                 <td class="py-2 px-3 text-center font-semibold {{ (float)$det->cantidad_entregada > 0 ? 'text-blue-600' : 'text-gray-400' }}">
-                                                    {{ (float)$det->cantidad_entregada }}
+                                                    {{ FormatoHelper::formatearCantidad($det->cantidad_entregada, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}
                                                 </td>
                                                 <td class="py-2 px-3 text-center font-semibold {{ (float)$det->cantidad_devuelta > 0 ? 'text-emerald-600' : 'text-gray-400' }}">
-                                                    {{ (float)$det->cantidad_devuelta }}
+                                                    {{ FormatoHelper::formatearCantidad($det->cantidad_devuelta, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}
                                                 </td>
                                                 <td class="py-2 px-3 text-center">
                                                     <span class="px-2 py-0.5 rounded text-[10px] font-semibold

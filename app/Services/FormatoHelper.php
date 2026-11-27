@@ -121,6 +121,17 @@ class FormatoHelper
         return '$ '.number_format($entero, 0, ',', '.');
     }
 
+    public static function formatearCantidad(float|int|string|null $cantidad, bool $permiteDecimales = false): string
+    {
+        $valor = (float) $cantidad;
+
+        if (! $permiteDecimales) {
+            return number_format((int) round($valor), 0, ',', '.');
+        }
+
+        return rtrim(rtrim(number_format($valor, 2, ',', '.'), '0'), ',');
+    }
+
     /**
      * Sanitiza y redondea cualquier entrada monetaria a entero estricto sin decimales.
      */

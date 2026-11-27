@@ -4,7 +4,9 @@ use App\Models\Categoria;
 use App\Models\Equipo;
 use App\Models\Insumo;
 use App\Models\Subcategoria;
+use App\Models\UnidadMedida;
 use App\Services\BarcodeService;
+use App\Services\FormatoHelper;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
@@ -580,11 +582,11 @@ new #[Layout('layouts.app')] class extends Component
                             @php $ins = $itemEncontrado['item']; @endphp
                             <div>
                                 <span class="text-gray-500 block">Stock Actual:</span>
-                                <span class="font-bold text-gray-900 text-sm">{{ $ins->stock_actual }} {{ $ins->unidad }}</span>
+                                <span class="font-bold text-gray-900 text-sm">{{ FormatoHelper::formatearCantidad($ins->stock_actual, UnidadMedida::permiteDecimalesPara($ins->unidad)) }} {{ $ins->unidad }}</span>
                             </div>
                             <div>
                                 <span class="text-gray-500 block">Stock Mínimo:</span>
-                                <span class="font-medium text-gray-800">{{ $ins->stock_minimo }} {{ $ins->unidad }}</span>
+                                <span class="font-medium text-gray-800">{{ FormatoHelper::formatearCantidad($ins->stock_minimo, UnidadMedida::permiteDecimalesPara($ins->unidad)) }} {{ $ins->unidad }}</span>
                             </div>
                             <div>
                                 <span class="text-gray-500 block">Tipo Insumo:</span>

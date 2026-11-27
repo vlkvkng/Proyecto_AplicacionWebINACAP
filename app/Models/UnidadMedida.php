@@ -16,4 +16,15 @@ class UnidadMedida extends Model
     {
         return ['activo' => 'boolean', 'permite_decimales' => 'boolean'];
     }
+
+    public static function permiteDecimalesPara(?string $unidad): bool
+    {
+        $clave = mb_strtolower(trim((string) $unidad));
+
+        if ($clave === '') {
+            return false;
+        }
+
+        return (bool) static::query()->where('clave', $clave)->value('permite_decimales');
+    }
 }

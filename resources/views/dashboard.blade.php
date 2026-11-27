@@ -343,8 +343,8 @@
                                             </div>
                                             <div class="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                                                 <div class="text-[11px]">
-                                                    <span class="text-red-700 font-extrabold">Stock: {{ (float)$critico->stock_actual }} {{ $critico->unidad }}</span>
-                                                    <span class="text-slate-400">/ Mín: {{ (float)$critico->stock_minimo }}</span>
+                                                    <span class="text-red-700 font-extrabold">Stock: {{ \App\Services\FormatoHelper::formatearCantidad($critico->stock_actual, \App\Models\UnidadMedida::permiteDecimalesPara($critico->unidad)) }} {{ $critico->unidad }}</span>
+                                                    <span class="text-slate-400">/ Mín: {{ \App\Services\FormatoHelper::formatearCantidad($critico->stock_minimo, \App\Models\UnidadMedida::permiteDecimalesPara($critico->unidad)) }}</span>
                                                 </div>
                                                 @if(auth()->user()->rol === 'administrador')
                                                     <a

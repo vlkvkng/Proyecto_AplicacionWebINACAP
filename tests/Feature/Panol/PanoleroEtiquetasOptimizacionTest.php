@@ -8,6 +8,7 @@ use App\Models\Equipo;
 use App\Models\Insumo;
 use App\Models\Subcategoria;
 use App\Models\Ubicacion;
+use App\Models\UnidadMedida;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Volt\Volt;
@@ -174,6 +175,7 @@ class PanoleroEtiquetasOptimizacionTest extends TestCase
     public function test_lectura_optica_despliega_stock_completo_de_insumo_cp12(): void
     {
         $this->actingAs($this->panolero);
+        UnidadMedida::updateOrCreate(['clave' => 'unidad'], ['nombre' => 'Unidad', 'abreviatura' => 'un', 'permite_decimales' => false, 'activo' => true]);
 
         Volt::test('pages.etiquetas.index')
             ->set('codigoLectura', 'INS-PATCHCORD-3M')
@@ -182,10 +184,34 @@ class PanoleroEtiquetasOptimizacionTest extends TestCase
             ->assertSee('Insumo Encontrado')
             ->assertSee('Patchcord Cat6 3 Metros')
             ->assertSee('INS-PATCHCORD-3M')
-            ->assertSee((string) $this->insumo2->stock_actual)
-            ->assertSee((string) $this->insumo2->stock_minimo)
+            ->assertSee('4 unidad')
+            ->assertSee('10 unidad')
+            ->assertDontSee('4,00 unidad')
+            ->assertDontSee('10,00 unidad')
             ->assertSee('Herramienta Retornable')
             ->assertSee('Stock Crítico');
+    }
+
+    public function test_lectura_optica_muestra_decimales_solo_cuando_la_unidad_lo_permite(): void
+    {
+        $this->actingAs($this->panolero);
+        UnidadMedida::updateOrCreate(['clave' => 'kg'], ['nombre' => 'Kilogramo', 'abreviatura' => 'kg', 'permite_decimales' => true, 'activo' => true]);
+        $insumo = Insumo::create([
+            'codigo_barras' => 'INS-CINTA-KG',
+            'nombre' => 'Cinta adhesiva por peso',
+            'unidad' => 'kg',
+            'es_retornable' => false,
+            'stock_actual' => 1.5,
+            'stock_minimo' => 0.5,
+            'ubicacion_id' => $this->ubicacion->id,
+        ]);
+
+        Volt::test('pages.etiquetas.index')
+            ->set('codigoLectura', $insumo->codigo_barras)
+            ->call('leerCodigoBarras')
+            ->assertHasNoErrors()
+            ->assertSee('1,5 kg')
+            ->assertSee('0,5 kg');
     }
 
     public function test_imprimir_etiqueta_individual_desde_resultado_de_escaneo(): void

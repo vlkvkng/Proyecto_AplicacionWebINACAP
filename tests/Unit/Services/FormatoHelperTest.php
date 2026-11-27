@@ -52,6 +52,15 @@ class FormatoHelperTest extends TestCase
         $this->assertEquals('$ 0', FormatoHelper::formatearMoneda(0));
     }
 
+    public function test_formatear_cantidad_muestra_enteros_y_decimales_segun_la_unidad(): void
+    {
+        $this->assertSame('2', FormatoHelper::formatearCantidad('2.00'));
+        $this->assertSame('1.250', FormatoHelper::formatearCantidad(1250));
+        $this->assertSame('1,5', FormatoHelper::formatearCantidad('1.50', true));
+        $this->assertSame('1,25', FormatoHelper::formatearCantidad(1.25, true));
+        $this->assertSame('2', FormatoHelper::formatearCantidad(2.0, true));
+    }
+
     public function test_sanitizar_monto_entero_redondea_y_descarta_decimales(): void
     {
         $this->assertEquals(2000, FormatoHelper::sanitizarMontoEntero('2000.40'));
