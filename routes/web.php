@@ -43,7 +43,9 @@ Route::middleware(['auth', 'role:administrador'])->prefix('admin')->name('admin.
     Volt::route('/proveedores', 'pages.proveedores.index')->name('proveedores');
     Volt::route('/cotizaciones', 'pages.cotizaciones.index')->name('cotizaciones');
     Volt::route('/compras', 'pages.compras.index')->name('compras');
-    Route::get('/compras/{compra}/documentos/{documento}', CompraDocumentoController::class)->name('compras.documento');
+    Route::get('/compras/{compra}/documentos/{documento}', CompraDocumentoController::class)
+        ->middleware('throttle:descargas')
+        ->name('compras.documento');
 });
 
 // Módulo Pañol: Encargado de Pañol y Administrador
@@ -60,8 +62,8 @@ Route::middleware(['auth', 'role:encargado_panol,administrador'])->prefix('panol
 });
 
 Route::middleware(['auth', 'role:encargado_panol,administrador'])->prefix('datos')->name('datos.')->group(function () {
-    Route::get('/{modulo}/exportar', [CsvController::class, 'exportar'])->name('exportar');
-    Route::get('/{modulo}/plantilla', [CsvController::class, 'plantilla'])->name('plantilla');
+    Route::get('/{modulo}/exportar', [CsvController::class, 'exportar'])->middleware('throttle:intercambio')->name('exportar');
+    Route::get('/{modulo}/plantilla', [CsvController::class, 'plantilla'])->middleware('throttle:intercambio')->name('plantilla');
     Volt::route('/{modulo}', 'pages.intercambio.index')->name('index');
 });
 
@@ -76,11 +78,11 @@ Route::middleware(['auth', 'role:docente,encargado_panol,administrador'])->prefi
 
 // PDF de incidencias: disco privado, autorizado por FallaPolicy@view
 Route::get('/incidencias/{falla}/pdf', IncidenciaPdfController::class)
-    ->middleware(['auth'])
+    ->middleware(['auth', 'throttle:descargas'])
     ->name('incidencias.pdf');
 
 Route::get('/documentos/{documento}', DocumentoController::class)
-    ->middleware(['auth'])
+    ->middleware(['auth', 'throttle:descargas'])
     ->name('documentos.show');
 
 require __DIR__.'/auth.php';

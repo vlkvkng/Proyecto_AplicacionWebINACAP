@@ -33,7 +33,10 @@ use App\Policies\MantenimientoPolicy;
 use App\Policies\ProveedorPolicy;
 use App\Policies\SolicitudMaterialPolicy;
 use App\Policies\UserPolicy;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -51,6 +54,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        RateLimiter::for('descargas', fn (Request $request): Limit => Limit::perMinute((int) config('security.rate_limits.descargas', 60))
+            ->by(($request->user()?->getAuthIdentifier() ?? 'invitado').'|'.$request->ip()));
+
+        RateLimiter::for('intercambio', fn (Request $request): Limit => Limit::perMinute((int) config('security.rate_limits.intercambio', 30))
+            ->by(($request->user()?->getAuthIdentifier() ?? 'invitado').'|'.$request->ip()));
+
         Gate::policy(Equipo::class, EquipoPolicy::class);
         Gate::policy(Insumo::class, InsumoPolicy::class);
         Gate::policy(SolicitudMaterial::class, SolicitudMaterialPolicy::class);

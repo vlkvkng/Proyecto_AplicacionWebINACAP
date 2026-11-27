@@ -1,14 +1,14 @@
 # Manual de Operaciones TI y Administración del Sistema
 **Institución:** INACAP Sede Temuco — Dirección de Tecnologías de la Información  
 **Sistema:** Plataforma Web de Gestión de Pañol y Laboratorios  
-**Versión de Entrega:** 1.0.0 (Producción)  
-**Clasificación:** Confidencial - Solo Personal TI y Administradores de Infraestructura  
+**Versión de Entrega:** 1.1.0 (Producción)
+**Clasificación:** Confidencial - Solo Personal TI y Administradores de Infraestructura
 
 ---
 
 ## 1. Arquitectura y Topología de Infraestructura
 
-El sistema responde a una arquitectura **Monolítica Modular** de alto rendimiento basada en Laravel 11 y PHP 8.3, diseñada para garantizar atomicidad transaccional, control pesimista de concurrencia e independencia de despliegue sin microservicios innecesarios (filosofía *Ponytail*).
+El sistema responde a una arquitectura **Monolítica Modular** de alto rendimiento basada en Laravel 13 y PHP 8.3, diseñada para garantizar atomicidad transaccional, control pesimista de concurrencia e independencia de despliegue sin microservicios innecesarios (filosofía *Ponytail*).
 
 ```
                       +-----------------------------+
@@ -73,6 +73,10 @@ A continuación se detalla la configuración requerida para el archivo de entorn
 | `DB_USERNAME` | `panol_user` | Usuario de PostgreSQL con permisos restringidos de DDL/DML. |
 | `DB_PASSWORD` | `[SECURE_PASSWORD]` | Contraseña de acceso al motor de datos. |
 | `SESSION_DRIVER` | `database` | Almacena sesiones en la tabla `sessions` de PostgreSQL para auditoría y persistencia multi-worker. |
+| `SESSION_LIFETIME` | `60` | Tiempo máximo de inactividad en minutos antes de cerrar la sesión. |
+| `SESSION_ENCRYPT` | `true` | Cifra el contenido de la sesión almacenado en PostgreSQL. |
+| `SESSION_EXPIRE_ON_CLOSE` | `true` | Cierra la sesión al finalizar el navegador. |
+| `SESSION_SAME_SITE` | `strict` | Refuerza la protección CSRF limitando cookies a solicitudes del mismo sitio. |
 | `QUEUE_CONNECTION` | `database` | Driver de colas asíncronas para correo de cotizaciones y procesamiento documental en segundo plano. |
 | `CACHE_STORE` | `database` | Mecanismo de caché y locks transaccionales atómicos en base de datos (`cache_locks`). |
 | `FILESYSTEM_DISK` | `local` | Almacenamiento base para facturas y cotizaciones confidenciales (`storage/app`). |
@@ -86,7 +90,10 @@ A continuación se detalla la configuración requerida para el archivo de entorn
 | `SESSION_SECURE_COOKIE` | `true` | Cookie de sesión solo por HTTPS; en producción se activa aunque la variable no exista. |
 | `APP_FORCE_HTTPS` | `true` | Redirecciona automáticamente las peticiones HTTP a HTTPS. |
 | `APP_TRUSTED_HOSTS` | `panol.temuco.inacap.cl` | Lista de hosts aceptados por Laravel para evitar envenenamiento del header `Host`. |
-| `TRUSTED_PROXIES` | `10.0.0.1` | IP o CIDR del reverse proxy que envía `X-Forwarded-Proto`; déjelo vacío si no aplica. |
+| `TRUSTED_PROXIES` | `10.0.0.0/16` | IP o CIDR privado del ALB/CloudFront que envía `X-Forwarded-Proto`; nunca use `0.0.0.0/0`. Déjelo vacío si no aplica. |
+| `LOGIN_RATE_LIMIT` | `5` | Intentos de autenticación por correo y IP antes de bloquear por un minuto. |
+| `DOWNLOAD_RATE_LIMIT` | `60` | Descargas privadas permitidas por usuario y IP por minuto. |
+| `CSV_RATE_LIMIT` | `30` | Exportaciones/plantillas CSV permitidas por usuario y IP por minuto. |
 | `MAIL_SCHEME` | `tls` | Variable que consume la configuración real de correo; `MAIL_ENCRYPTION` se mantiene solo por compatibilidad. |
 | `LOG_LEVEL` | `info` | Nivel mínimo recomendado en producción para reducir ruido sin perder auditoría. |
 
@@ -175,6 +182,15 @@ Agregue la siguiente línea al crontab del usuario del servidor web (`www-data`)
 * * * * * cd /var/www/panol && php artisan schedule:run >> /dev/null 2>&1
 ```
 
+### 5.3 Despliegue en AWS detrás de ALB/CloudFront
+1. Terminar TLS en el ALB o CloudFront y usar HTTPS también hacia el origin.
+2. Configurar `APP_URL=https://<dominio-real>` y `APP_TRUSTED_HOSTS=<dominio-real>`.
+3. Configurar `TRUSTED_PROXIES` con el CIDR privado de la VPC del ALB. Si se deja vacío, Laravel ignora `X-Forwarded-Proto` y la aplicación entra en redirect loop.
+4. Si CloudFront reenvía el esquema, debe ser `X-Forwarded-Proto: https` o el origin debe responder HTTPS.
+5. Mantener `SESSION_SECURE_COOKIE=true`, `SESSION_SAME_SITE=strict` y `APP_FORCE_HTTPS=true`.
+6. Cargar `APP_KEY`, credenciales RDS y credenciales SMTP desde Secrets Manager/Parameter Store; nunca desde el repositorio.
+7. Restringir `CORS_ALLOWED_ORIGINS` al dominio institucional; no usar `*`.
+
 ---
 
 ## 6. Plan de Continuidad Operativa y Gestión de Respaldos (DRP)
@@ -223,6 +239,9 @@ php artisan app:restore --simulate
 ```
 Este comando crea una base de datos temporal aislada (`panol_inacap_restore_test`), restaura los datos, ejecuta las comprobaciones de integridad, cronometra el RTO y realiza la limpieza automática de los recursos temporales.
 
+### 6.4 Simulacro mensual obligatorio
+Ejecute `php artisan app:restore --simulate --force` una vez al mes y archive el resultado de `storage/logs/restore.log` con la bitácora de TI. El simulacro debe verificar SHA-256, restauración en base temporal y smoke test antes de cerrar la auditoría mensual.
+
 ---
 
 ## 7. Monitoreo y Supervisión de Salud Operativa (SLA-01, SLA-02)
@@ -242,4 +261,15 @@ GET https://panol.temuco.inacap.cl/up
 * `storage/logs/worker.log`: Trazabilidad del demonio de colas y envíos de correo a proveedores (SLA-05).
 
 ---
-**INACAP Sede Temuco** — Manual de Operaciones TI v1.0.0 — Documentación Técnica de Entrega H6.
+
+## 8. Controles de Seguridad de la Fase 4
+
+* **Rate limiting:** `LOGIN_RATE_LIMIT`, `DOWNLOAD_RATE_LIMIT` y `CSV_RATE_LIMIT` limitan autenticación, descargas privadas e intercambio CSV. Las respuestas excedidas devuelven HTTP 429.
+* **CSRF y sesión:** el grupo `web` conserva `PreventRequestForgery`; las cookies usan `HttpOnly`, `SameSite=strict` y `Secure` en producción. La sesión se regenera al autenticar y expira por inactividad.
+* **Autorización:** Admin y Pañol ven todos los datos; Docente ve solo sus carreras asignadas y sus propios registros. Las acciones de aprobación, diagnóstico y baja quedan restringidas por policies.
+* **Encabezados:** HTTPS forzado, HSTS, `X-Content-Type-Options`, `Referrer-Policy` y `X-Frame-Options` en producción.
+* **Logs:** sin secretos ni stack traces en respuestas JSON; la rotación de logs es de 30 días.
+* **CI:** `.github/workflows/seguridad.yml` ejecuta auditoría Composer, auditoría NPM, Pint, tests y build antes de aprobar cambios.
+
+---
+**INACAP Sede Temuco** — Manual de Operaciones TI v1.1.0 — Documentación Técnica de Entrega H6.
