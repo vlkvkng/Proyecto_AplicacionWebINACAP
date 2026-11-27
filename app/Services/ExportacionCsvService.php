@@ -89,7 +89,7 @@ class ExportacionCsvService
         $query = $clase::query();
         $relaciones = match ($modulo) {
             'equipos' => ['categoria', 'subcategoria', 'ubicacion.carrera'],
-            'insumos' => ['ubicacion.carrera'], 'modelos' => ['marca'],
+            'insumos' => ['ubicacion.carrera'], 'modelos' => ['marca', 'categoria', 'subcategoria'],
             'proveedores' => ['carreras', 'areas'], 'ubicaciones' => ['carrera'], default => [],
         };
         $query->with($relaciones);
@@ -165,6 +165,8 @@ class ExportacionCsvService
         } elseif ($modulo === 'modelos') {
             $datos['marca'] = $registro->marca->nombre;
             $datos['modelo'] = $registro->nombre;
+            $datos['categoria'] = $registro->categoria?->slug;
+            $datos['subcategoria'] = $registro->subcategoria?->slug;
         } elseif ($modulo === 'ubicaciones') {
             $datos['carrera_codigo'] = $registro->carrera?->codigo;
             $datos['ubicacion_ruta'] = $this->referencias->ruta($registro);

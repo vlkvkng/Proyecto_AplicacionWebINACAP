@@ -7,6 +7,7 @@ use App\Models\Equipo;
 use App\Models\Insumo;
 use App\Models\Marca;
 use App\Models\ModeloEquipo;
+use App\Models\Subcategoria;
 use App\Models\UnidadMedida;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -40,12 +41,19 @@ class CatalogoService
         $reglas = ['nombre' => 'required|string|max:255', 'clave' => ['required', $unique]];
         if ($tipo === 'modelos') {
             $reglas['marca_id'] = ['required', Rule::exists('marcas', 'id')->where('activo', true)];
+            $reglas['categoria_id'] = ['required', Rule::exists('categorias', 'id')->where('activo', true)];
+            $reglas['subcategoria_id'] = ['nullable', Rule::exists('subcategorias', 'id')
+                ->where('activo', true)
+                ->where('categoria_id', $datos['categoria_id'] ?? null)];
         }
         if ($tipo === 'unidades') {
             $reglas['abreviatura'] = 'required|string|max:20';
             $reglas['permite_decimales'] = 'required|boolean';
         }
-        $validado = Validator::make($datos, $reglas, ['clave.unique' => 'Este valor ya está registrado en el catálogo.'])->validate();
+        $validado = Validator::make($datos, $reglas, [
+            'clave.unique' => 'Este valor ya está registrado en el catálogo.',
+            'subcategoria_id.exists' => 'La subcategoría indicada no pertenece a la categoría seleccionada o está inactiva.',
+        ])->validate();
 
         return DB::transaction(function () use ($tipo, $clase, $registro, $validado) {
             if ($registro) {
@@ -85,10 +93,32 @@ class CatalogoService
         $registro->update(['activo' => ! $registro->activo]);
     }
 
-    public function asegurarModelo(string $marca, string $modelo): ModeloEquipo
+    public function asegurarModelo(string $marca, string $modelo, ?int $categoriaId = null, ?int $subcategoriaId = null): ModeloEquipo
     {
         $registroMarca = Marca::firstOrCreate(['clave' => mb_strtolower(trim($marca))], ['nombre' => trim($marca)]);
-        $registroModelo = ModeloEquipo::firstOrCreate(['marca_id' => $registroMarca->id, 'clave' => mb_strtolower(trim($modelo))], ['nombre' => trim($modelo)]);
+        $datosModelo = ['nombre' => trim($modelo)];
+        if ($subcategoriaId !== null) {
+            $subcategoria = Subcategoria::whereKey($subcategoriaId)->where('activo', true)->first();
+            if (! $subcategoria) {
+                throw ValidationException::withMessages(['subcategoria_id' => 'La subcategoría indicada no existe o está inactiva.']);
+            }
+            $categoriaId ??= (int) $subcategoria->categoria_id;
+            if ((int) $subcategoria->categoria_id !== $categoriaId) {
+                throw ValidationException::withMessages(['subcategoria_id' => 'La subcategoría indicada no pertenece a la categoría seleccionada.']);
+            }
+            $datosModelo['subcategoria_id'] = $subcategoriaId;
+        }
+        if ($categoriaId !== null) {
+            Validator::make(['categoria_id' => $categoriaId], ['categoria_id' => ['required', Rule::exists('categorias', 'id')->where('activo', true)]])->validate();
+            $datosModelo['categoria_id'] = $categoriaId;
+        }
+        $registroModelo = ModeloEquipo::firstOrCreate(['marca_id' => $registroMarca->id, 'clave' => mb_strtolower(trim($modelo))], $datosModelo);
+        if ($categoriaId !== null && (int) $registroModelo->categoria_id !== $categoriaId) {
+            $registroModelo->update(['categoria_id' => $categoriaId]);
+        }
+        if ($subcategoriaId !== null && (int) $registroModelo->subcategoria_id !== $subcategoriaId) {
+            $registroModelo->update(['subcategoria_id' => $subcategoriaId]);
+        }
 
         if (! $registroMarca->activo || ! $registroModelo->activo) {
             throw ValidationException::withMessages(['modelo' => 'La marca o el modelo seleccionado está inactivo.']);

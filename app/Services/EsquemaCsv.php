@@ -32,7 +32,7 @@ class EsquemaCsv
         'insumos' => ['codigo_barras', 'nombre', 'unidad', 'es_retornable', 'stock_actual', 'stock_minimo', 'stock_minimo_clases', 'carrera_codigo', 'ubicacion_ruta'],
         'carreras' => ['codigo', 'nombre', 'activa'],
         'marcas' => ['nombre', 'activo'],
-        'modelos' => ['marca', 'modelo', 'reserva_clases', 'activo'],
+        'modelos' => ['marca', 'modelo', 'categoria', 'subcategoria', 'reserva_clases', 'activo'],
         'unidades' => ['nombre', 'abreviatura', 'permite_decimales', 'activo'],
         'ubicaciones' => ['carrera_codigo', 'ubicacion_ruta', 'tipo'],
         'areas' => ['nombre', 'activo'],

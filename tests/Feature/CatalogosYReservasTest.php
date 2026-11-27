@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Exceptions\StockReservadoClasesException;
 use App\Models\AreaProveedor;
 use App\Models\Carrera;
+use App\Models\Categoria;
 use App\Models\Entrega;
 use App\Models\Equipo;
 use App\Models\Insumo;
@@ -12,6 +13,7 @@ use App\Models\Marca;
 use App\Models\ModeloEquipo;
 use App\Models\ParametroSistema;
 use App\Models\Proveedor;
+use App\Models\Subcategoria;
 use App\Models\Ubicacion;
 use App\Models\UnidadMedida;
 use App\Models\User;
@@ -57,17 +59,20 @@ class CatalogosYReservasTest extends TestCase
     public function test_panolero_agrega_marca_modelo_y_unidad_desde_catalogos(): void
     {
         $panolero = User::factory()->panolero()->create();
+        $categoria = Categoria::create(['slug' => 'catalogo-computo', 'nombre' => 'Cómputo Catálogo', 'orden' => 1, 'activo' => true, 'criticidad_sugerida' => 'media']);
+        $subcategoria = Subcategoria::create(['slug' => 'notebooks-catalogo', 'nombre' => 'Notebooks Catálogo', 'categoria_id' => $categoria->id, 'codigo_prefijo' => 'EQ-NBC', 'orden' => 1, 'activo' => true]);
         $component = Volt::actingAs($panolero)->test('pages.catalogos.index')
             ->assertSet('mostrarModal', false)->call('nuevo')->assertSet('mostrarModal', true)
             ->set('nombre', 'Fabricante Nuevo')->call('guardar')->assertHasNoErrors()->assertSet('mostrarModal', false);
         $marca = Marca::where('nombre', 'Fabricante Nuevo')->firstOrFail();
 
-        $component->set('tipo', 'modelos')->call('nuevo')->set('marca_id', $marca->id)->set('nombre', 'Modelo Uno')
+        $component->set('tipo', 'modelos')->call('nuevo')->set('marca_id', $marca->id)->set('categoria_id', $categoria->id)
+            ->set('subcategoria_id', $subcategoria->id)->set('nombre', 'Modelo Uno')
             ->call('guardar')->assertHasNoErrors()->assertSet('mostrarModal', false)
             ->set('tipo', 'unidades')->call('nuevo')->set('nombre', 'centímetro')->set('abreviatura', 'cm')->set('permite_decimales', true)
             ->call('guardar')->assertHasNoErrors()->assertSet('mostrarModal', false);
 
-        $this->assertDatabaseHas('modelos_equipo', ['marca_id' => $marca->id, 'nombre' => 'Modelo Uno', 'reserva_clases' => 0]);
+        $this->assertDatabaseHas('modelos_equipo', ['marca_id' => $marca->id, 'categoria_id' => $categoria->id, 'subcategoria_id' => $subcategoria->id, 'nombre' => 'Modelo Uno', 'reserva_clases' => 0]);
         $this->assertDatabaseHas('unidades_medida', ['nombre' => 'centímetro', 'abreviatura' => 'cm', 'permite_decimales' => true]);
     }
 
@@ -95,6 +100,33 @@ class CatalogosYReservasTest extends TestCase
         $this->assertDatabaseHas('unidades_medida', ['nombre' => 'Unidad pendiente', 'abreviatura' => 'up']);
     }
 
+    public function test_catalogo_exige_categoria_activa_para_modelos(): void
+    {
+        $marca = Marca::create(['nombre' => 'Marca Con Categoria', 'clave' => 'marca con categoria']);
+
+        Volt::actingAs(User::factory()->admin()->create())->test('pages.catalogos.index')
+            ->set('tipo', 'modelos')->call('nuevo')->set('marca_id', $marca->id)->set('nombre', 'Modelo Sin Categoria')
+            ->call('guardar')->assertHasErrors(['categoria_id'])->assertSet('mostrarModal', true);
+
+        $this->assertDatabaseMissing('modelos_equipo', ['nombre' => 'Modelo Sin Categoria']);
+    }
+
+    public function test_catalogo_rechaza_subcategoria_de_otra_categoria_para_modelos(): void
+    {
+        $categoria = Categoria::create(['slug' => 'modelos-subcategoria', 'nombre' => 'Categoría Modelo', 'orden' => 1, 'activo' => true, 'criticidad_sugerida' => 'media']);
+        $otraCategoria = Categoria::create(['slug' => 'modelos-subcategoria-ajena', 'nombre' => 'Otra Categoría Modelo', 'orden' => 2, 'activo' => true, 'criticidad_sugerida' => 'media']);
+        $subcategoriaAjena = Subcategoria::create(['slug' => 'subcategoria-ajena-modelo', 'nombre' => 'Subcategoría Ajena', 'categoria_id' => $otraCategoria->id, 'codigo_prefijo' => 'EQ-AJM', 'orden' => 1, 'activo' => true]);
+        $marca = Marca::create(['nombre' => 'Marca Subcategoría', 'clave' => 'marca subcategoria']);
+
+        Volt::actingAs(User::factory()->admin()->create())->test('pages.catalogos.index')
+            ->set('tipo', 'modelos')->call('nuevo')->set('marca_id', $marca->id)
+            ->set('categoria_id', $categoria->id)->set('subcategoria_id', $subcategoriaAjena->id)
+            ->set('nombre', 'Modelo Subcategoría Ajena')->call('guardar')
+            ->assertHasErrors(['subcategoria_id'])->assertSet('mostrarModal', true);
+
+        $this->assertDatabaseMissing('modelos_equipo', ['nombre' => 'Modelo Subcategoría Ajena']);
+    }
+
     public function test_editar_desde_listado_abre_modal_y_actualiza_el_registro_existente(): void
     {
         $marca = Marca::create(['nombre' => 'Marca Inicial', 'clave' => 'marca inicial']);
@@ -115,6 +147,59 @@ class CatalogosYReservasTest extends TestCase
             ->call('guardar')->assertHasErrors(['abreviatura'])->set('tipo', 'marcas')
             ->assertSet('mostrarModal', false)->assertSet('nombre', '')->assertSet('permite_decimales', false)
             ->assertHasNoErrors()->call('nuevo')->assertSet('mostrarModal', true)->assertSet('nombre', '');
+    }
+
+    public function test_catalogos_filtran_por_estado_y_modelos_por_marca_categoria_y_subcategoria(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin);
+        $servicio = app(CatalogoService::class);
+
+        $servicio->guardar('marcas', ['nombre' => 'Marca Activa Filtro']);
+        $servicio->guardar('marcas', ['nombre' => 'Marca Inactiva Filtro']);
+        Marca::where('nombre', 'Marca Inactiva Filtro')->firstOrFail()->update(['activo' => false]);
+
+        $servicio->guardar('unidades', ['nombre' => 'Unidad Activa Filtro', 'abreviatura' => 'uaf', 'permite_decimales' => false]);
+        $servicio->guardar('unidades', ['nombre' => 'Unidad Inactiva Filtro', 'abreviatura' => 'uif', 'permite_decimales' => false]);
+        UnidadMedida::where('nombre', 'Unidad Inactiva Filtro')->firstOrFail()->update(['activo' => false]);
+
+        $servicio->guardar('areas', ['nombre' => 'Área Activa Filtro']);
+        $servicio->guardar('areas', ['nombre' => 'Área Inactiva Filtro']);
+        AreaProveedor::where('nombre', 'Área Inactiva Filtro')->firstOrFail()->update(['activo' => false]);
+
+        $categoriaUno = Categoria::create(['slug' => 'cat-filtro-uno', 'nombre' => 'Categoría Filtro Uno', 'orden' => 90, 'activo' => true, 'criticidad_sugerida' => 'media']);
+        $categoriaDos = Categoria::create(['slug' => 'cat-filtro-dos', 'nombre' => 'Categoría Filtro Dos', 'orden' => 91, 'activo' => true, 'criticidad_sugerida' => 'media']);
+        $subUno = Subcategoria::create(['slug' => 'sub-filtro-uno', 'nombre' => 'Subcategoría Filtro Uno', 'categoria_id' => $categoriaUno->id, 'codigo_prefijo' => 'EQ-FU', 'orden' => 90, 'activo' => true]);
+        $subDos = Subcategoria::create(['slug' => 'sub-filtro-dos', 'nombre' => 'Subcategoría Filtro Dos', 'categoria_id' => $categoriaUno->id, 'codigo_prefijo' => 'EQ-FD', 'orden' => 91, 'activo' => true]);
+        $subTres = Subcategoria::create(['slug' => 'sub-filtro-tres', 'nombre' => 'Subcategoría Filtro Tres', 'categoria_id' => $categoriaDos->id, 'codigo_prefijo' => 'EQ-FT', 'orden' => 92, 'activo' => true]);
+
+        $marca = $servicio->asegurarModelo('Marca Modelos Filtro', 'Modelo Visible Filtro', $categoriaUno->id, $subUno->id)->marca;
+        $servicio->asegurarModelo('Marca Modelos Filtro', 'Modelo Inactivo Filtro', $categoriaUno->id, $subUno->id)->update(['activo' => false]);
+        $servicio->asegurarModelo('Otra Marca Filtro', 'Modelo Otra Marca Filtro', $categoriaUno->id, $subUno->id);
+        $servicio->asegurarModelo('Marca Modelos Filtro', 'Modelo Otra Sub Filtro', $categoriaUno->id, $subDos->id);
+        $servicio->asegurarModelo('Marca Modelos Filtro', 'Modelo Otra Categoría Filtro', $categoriaDos->id, $subTres->id);
+
+        $componente = Volt::actingAs($admin)->test('pages.catalogos.index');
+
+        $componente->set('tipo', 'marcas')->set('filtroEstado', 'activo')
+            ->assertSee('Marca Activa Filtro')->assertDontSee('Marca Inactiva Filtro')
+            ->set('filtroEstado', 'inactivo')
+            ->assertSee('Marca Inactiva Filtro')->assertDontSee('Marca Activa Filtro');
+
+        $componente->set('tipo', 'unidades')->set('filtroEstado', 'inactivo')
+            ->assertSee('Unidad Inactiva Filtro')->assertDontSee('Unidad Activa Filtro');
+
+        $componente->set('tipo', 'areas')->set('filtroEstado', 'activo')
+            ->assertSee('Área Activa Filtro')->assertDontSee('Área Inactiva Filtro');
+
+        $componente->set('tipo', 'modelos')->set('filtroMarcaId', $marca->id)
+            ->assertSee('Modelo Visible Filtro')->assertDontSee('Modelo Otra Marca Filtro')
+            ->set('filtroCategoriaId', $categoriaUno->id)->assertSet('filtroSubcategoriaId', null)
+            ->assertSee('Modelo Visible Filtro')->assertDontSee('Modelo Otra Categoría Filtro')
+            ->set('filtroSubcategoriaId', $subUno->id)
+            ->assertSee('Modelo Visible Filtro')->assertDontSee('Modelo Otra Sub Filtro')
+            ->set('filtroEstado', 'inactivo')
+            ->assertSee('Modelo Inactivo Filtro')->assertDontSee('Modelo Visible Filtro');
     }
 
     public function test_panolero_no_puede_editar_catalogo_manipulando_el_id(): void
@@ -151,13 +236,16 @@ class CatalogosYReservasTest extends TestCase
     {
         $equipo = $this->equipo();
         $this->actingAs(User::factory()->admin()->create());
-        $modelo = app(CatalogoService::class)->asegurarModelo($equipo->marca, $equipo->modelo);
+        $categoria = Categoria::create(['slug' => 'editar-modelo', 'nombre' => 'Categoría Edición', 'orden' => 1, 'activo' => true, 'criticidad_sugerida' => 'media']);
+        $subcategoria = Subcategoria::create(['slug' => 'editar-modelo-sub', 'nombre' => 'Subcategoría Edición', 'categoria_id' => $categoria->id, 'codigo_prefijo' => 'EQ-EDM', 'orden' => 1, 'activo' => true]);
+        $modelo = app(CatalogoService::class)->asegurarModelo($equipo->marca, $equipo->modelo, $categoria->id, $subcategoria->id);
         $modelo->update(['reserva_clases' => 3]);
 
-        app(CatalogoService::class)->guardar('modelos', ['nombre' => 'M200', 'marca_id' => $modelo->marca_id], $modelo->id);
+        app(CatalogoService::class)->guardar('modelos', ['nombre' => 'M200', 'marca_id' => $modelo->marca_id, 'categoria_id' => $categoria->id, 'subcategoria_id' => $subcategoria->id], $modelo->id);
         app(CatalogoService::class)->alternarActivo('modelos', $modelo->id);
 
         $this->assertSame('M200', $equipo->fresh()->modelo);
+        $this->assertSame($subcategoria->id, $modelo->fresh()->subcategoria_id);
         $this->assertSame(3, $modelo->fresh()->reserva_clases);
         $this->assertFalse($modelo->fresh()->activo);
         $this->assertModelExists($equipo);
@@ -498,14 +586,17 @@ class CatalogosYReservasTest extends TestCase
     public function test_alta_de_marcas_y_modelos_desde_formulario_equipo(): void
     {
         $this->ubicacion();
+        $categoria = Categoria::create(['slug' => 'formulario-equipos', 'nombre' => 'Categoría Formulario', 'orden' => 1, 'activo' => true, 'criticidad_sugerida' => 'media']);
+        $subcategoria = Subcategoria::create(['slug' => 'formulario-equipos-sub', 'nombre' => 'Subcategoría Formulario', 'categoria_id' => $categoria->id, 'codigo_prefijo' => 'EQ-FRM', 'orden' => 1, 'activo' => true]);
 
         Volt::actingAs(User::factory()->panolero()->create())->test('pages.equipos.index')->call('abrirModalCrear')
-            ->set('familiaSeleccionada', '__nuevo__')->set('nuevaMarca', 'Marca Formulario')->call('agregarMarca')
-            ->assertSet('marca', 'Marca Formulario')->set('nuevoModelo', 'Modelo Formulario')->call('agregarModelo')
+            ->set('categoria_id', $categoria->id)->set('familiaSeleccionada', '__nuevo__')->set('nuevaMarca', 'Marca Formulario')->call('agregarMarca')
+            ->assertSet('marca', 'Marca Formulario')->set('subcategoria_id', $subcategoria->id)
+            ->set('nuevoModelo', 'Modelo Formulario')->call('agregarModelo')
             ->assertSet('modelo', 'Modelo Formulario')->assertHasNoErrors();
 
         $this->assertDatabaseHas('marcas', ['nombre' => 'Marca Formulario']);
-        $this->assertDatabaseHas('modelos_equipo', ['nombre' => 'Modelo Formulario']);
+        $this->assertDatabaseHas('modelos_equipo', ['nombre' => 'Modelo Formulario', 'subcategoria_id' => $subcategoria->id]);
     }
 
     public function test_alta_de_unidad_desde_insumos_queda_disponible_para_creacion(): void

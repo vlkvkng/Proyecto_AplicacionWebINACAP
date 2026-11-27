@@ -400,13 +400,36 @@ class IntercambioCsvTest extends TestCase
     public function test_modelos_se_asocian_a_marca_y_permiten_reserva_por_producto(): void
     {
         Marca::create(['nombre' => 'Marca CSV', 'clave' => 'marca csv']);
+        $categoria = Categoria::create(['slug' => 'csv-modelos', 'nombre' => 'Categoría CSV', 'orden' => 1, 'activo' => true, 'criticidad_sugerida' => 'media']);
+        $subcategoria = Subcategoria::create(['slug' => 'csv-modelos-notebooks', 'nombre' => 'Notebooks CSV Modelos', 'categoria_id' => $categoria->id, 'codigo_prefijo' => 'EQ-CSVM', 'orden' => 1, 'activo' => true]);
         $this->actingAs(User::factory()->panolero()->create());
 
-        $this->importar('modelos', $this->archivo('modelos', [['marca' => 'Marca CSV', 'modelo' => 'Modelo CSV', 'reserva_clases' => '3', 'activo' => '1']]));
+        $this->importar('modelos', $this->archivo('modelos', [['marca' => 'Marca CSV', 'modelo' => 'Modelo CSV', 'categoria' => 'csv-modelos', 'subcategoria' => 'csv-modelos-notebooks', 'reserva_clases' => '3', 'activo' => '1']]));
 
         $modelo = ModeloEquipo::firstOrFail();
         $this->assertSame('Marca CSV', $modelo->marca->nombre);
+        $this->assertSame($categoria->id, $modelo->categoria_id);
+        $this->assertSame($subcategoria->id, $modelo->subcategoria_id);
         $this->assertSame(3, $modelo->reserva_clases);
+
+        $contenido = $this->get('/datos/modelos/exportar')->assertOk()->streamedContent();
+        $this->assertStringContainsString('csv-modelos-notebooks', $contenido);
+    }
+
+    public function test_importacion_modelos_rechaza_subcategoria_de_otra_categoria(): void
+    {
+        Marca::create(['nombre' => 'Marca CSV', 'clave' => 'marca csv']);
+        $categoria = Categoria::create(['slug' => 'csv-modelos-categoria', 'nombre' => 'Categoría CSV Modelos', 'orden' => 1, 'activo' => true, 'criticidad_sugerida' => 'media']);
+        $otraCategoria = Categoria::create(['slug' => 'csv-modelos-otra', 'nombre' => 'Otra Categoría CSV Modelos', 'orden' => 2, 'activo' => true, 'criticidad_sugerida' => 'media']);
+        Subcategoria::create(['slug' => 'csv-sub-ajena', 'nombre' => 'Subcategoría Ajena CSV', 'categoria_id' => $otraCategoria->id, 'codigo_prefijo' => 'EQ-CSVA', 'orden' => 1, 'activo' => true]);
+        $this->actingAs(User::factory()->admin()->create());
+
+        $archivo = $this->archivo('modelos', [['marca' => 'Marca CSV', 'modelo' => 'Modelo Sub Ajena', 'categoria' => $categoria->slug, 'subcategoria' => 'csv-sub-ajena', 'reserva_clases' => '0', 'activo' => '1']]);
+        $vista = app(ImportacionCsvService::class)->previsualizar('modelos', $archivo->getRealPath(), 'rechazar');
+
+        $this->assertSame(1, $vista['resumen']['error']);
+        $this->assertStringContainsString('subcategoría', implode(' ', $vista['filas'][0]['errores']));
+        $this->assertDatabaseMissing('modelos_equipo', ['nombre' => 'Modelo Sub Ajena']);
     }
 
     public function test_exportar_prestamos_filtra_vigentes_e_historial_y_rango_de_fechas(): void
@@ -613,8 +636,9 @@ class IntercambioCsvTest extends TestCase
 
     public function test_referencias_inexistentes_y_booleanos_invalidos_producen_errores_por_fila(): void
     {
+        Categoria::create(['slug' => 'csv-referencias', 'nombre' => 'Categoría Referencias', 'orden' => 1, 'activo' => true, 'criticidad_sugerida' => 'media']);
         $this->actingAs(User::factory()->admin()->create());
-        $archivo = $this->archivo('modelos', [['marca' => 'Marca inexistente', 'modelo' => 'Modelo nuevo', 'reserva_clases' => '1', 'activo' => '1']]);
+        $archivo = $this->archivo('modelos', [['marca' => 'Marca inexistente', 'modelo' => 'Modelo nuevo', 'categoria' => 'csv-referencias', 'reserva_clases' => '1', 'activo' => '1']]);
         $vista = app(ImportacionCsvService::class)->previsualizar('modelos', $archivo->getRealPath(), 'rechazar');
         $this->assertSame(1, $vista['resumen']['error']);
         $unidad = $this->archivo('unidades', [['nombre' => 'Unidad inválida', 'abreviatura' => 'ui', 'permite_decimales' => 'quizás', 'activo' => '1']]);
@@ -650,10 +674,11 @@ class IntercambioCsvTest extends TestCase
     {
         Marca::create(['nombre' => 'Marca / Línea', 'clave' => 'marca / línea']);
         Marca::create(['nombre' => 'Marca', 'clave' => 'marca']);
+        Categoria::create(['slug' => 'csv-separadores', 'nombre' => 'Categoría Separadores', 'orden' => 1, 'activo' => true, 'criticidad_sugerida' => 'media']);
         $this->actingAs(User::factory()->admin()->create());
         $archivo = $this->archivo('modelos', [
-            ['marca' => 'Marca / Línea', 'modelo' => 'Modelo', 'reserva_clases' => '0', 'activo' => '1'],
-            ['marca' => 'Marca', 'modelo' => 'Línea / Modelo', 'reserva_clases' => '0', 'activo' => '1'],
+            ['marca' => 'Marca / Línea', 'modelo' => 'Modelo', 'categoria' => 'csv-separadores', 'reserva_clases' => '0', 'activo' => '1'],
+            ['marca' => 'Marca', 'modelo' => 'Línea / Modelo', 'categoria' => 'csv-separadores', 'reserva_clases' => '0', 'activo' => '1'],
         ]);
 
         $resultado = $this->importar('modelos', $archivo);

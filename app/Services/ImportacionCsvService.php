@@ -235,6 +235,31 @@ class ImportacionCsvService
             $entrada = ['nombre' => $datos[$modulo === 'modelos' ? 'modelo' : 'nombre']];
             if ($modulo === 'modelos') {
                 $entrada['marca_id'] = $this->porClave(Marca::class, $datos['marca'], 'marca')->id;
+                $slugCategoria = mb_strtolower(trim($datos['categoria'] ?? ''));
+                $categoria = $slugCategoria !== ''
+                    ? Categoria::whereRaw('LOWER(slug) = ?', [$slugCategoria])->where('activo', true)->first()
+                    : null;
+                if (! $categoria && $registro?->categoria_id) {
+                    $entrada['categoria_id'] = (int) $registro->categoria_id;
+                } elseif (! $categoria) {
+                    throw ValidationException::withMessages(['categoria' => 'La categoría indicada no existe o está inactiva.']);
+                } else {
+                    $entrada['categoria_id'] = $categoria->id;
+                }
+                $slugSubcategoria = mb_strtolower(trim($datos['subcategoria'] ?? ''));
+                $subcategoria = $slugSubcategoria !== ''
+                    ? Subcategoria::whereRaw('LOWER(slug) = ?', [$slugSubcategoria])->where('activo', true)->first()
+                    : null;
+                if ($subcategoria && (int) $subcategoria->categoria_id !== (int) $entrada['categoria_id']) {
+                    throw ValidationException::withMessages(['subcategoria' => 'La subcategoría indicada no pertenece a la categoría del modelo.']);
+                }
+                if ($subcategoria) {
+                    $entrada['subcategoria_id'] = $subcategoria->id;
+                } elseif ($slugSubcategoria !== '') {
+                    throw ValidationException::withMessages(['subcategoria' => 'La subcategoría indicada no existe o está inactiva.']);
+                } elseif ($registro?->subcategoria_id && (int) $registro->categoria_id === (int) $entrada['categoria_id']) {
+                    $entrada['subcategoria_id'] = (int) $registro->subcategoria_id;
+                }
             } elseif ($modulo === 'unidades') {
                 $entrada['abreviatura'] = $datos['abreviatura'];
                 $entrada['permite_decimales'] = $this->booleano($datos['permite_decimales'], $registro?->permite_decimales ?? false, 'permite_decimales');

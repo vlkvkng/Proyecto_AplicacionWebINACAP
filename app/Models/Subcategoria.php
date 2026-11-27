@@ -40,4 +40,9 @@ class Subcategoria extends Model
     {
         return $this->hasMany(Equipo::class, 'subcategoria_id');
     }
+
+    public function modelos(): HasMany
+    {
+        return $this->hasMany(ModeloEquipo::class, 'subcategoria_id');
+    }
 }

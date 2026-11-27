@@ -133,9 +133,9 @@ new #[Layout('layouts.app')] class extends Component
 
     public function agregarModelo(CatalogoService $service): void
     {
-        $this->validate(['nuevoModelo' => 'required|string|max:255', 'marca' => 'required|string']);
+        $this->validate(['nuevoModelo' => 'required|string|max:255', 'marca' => 'required|string', 'categoria_id' => 'required|exists:categorias,id', 'subcategoria_id' => 'nullable|exists:subcategorias,id']);
         $marca = Marca::where('clave', mb_strtolower(trim($this->marca)))->firstOrFail();
-        $registro = $service->guardar('modelos', ['nombre' => $this->nuevoModelo, 'marca_id' => $marca->id]);
+        $registro = $service->guardar('modelos', ['nombre' => $this->nuevoModelo, 'marca_id' => $marca->id, 'categoria_id' => (int) $this->categoria_id, 'subcategoria_id' => $this->subcategoria_id ? (int) $this->subcategoria_id : null]);
         $this->modelo = $registro->nombre;
         $this->nuevoModelo = '';
     }

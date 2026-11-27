@@ -1,6 +1,8 @@
 <?php
 
+use App\Models\Categoria;
 use App\Models\Marca;
+use App\Models\Subcategoria;
 use App\Services\CatalogoService;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
@@ -9,10 +11,16 @@ use Livewire\Volt\Component;
 new #[Layout('layouts.app')] class extends Component {
     public string $tipo = 'marcas';
     public string $buscar = '';
+    public string $filtroEstado = '';
+    public ?int $filtroMarcaId = null;
+    public ?int $filtroCategoriaId = null;
+    public ?int $filtroSubcategoriaId = null;
     public bool $mostrarModal = false;
     public ?int $registroId = null;
     public string $nombre = '';
     public ?int $marca_id = null;
+    public ?int $categoria_id = null;
+    public ?int $subcategoria_id = null;
     public string $abreviatura = '';
     public bool $permite_decimales = false;
 
@@ -26,6 +34,20 @@ new #[Layout('layouts.app')] class extends Component {
         Gate::authorize('viewAny', app(CatalogoService::class)->clase($this->tipo));
         $this->cerrarModal();
         $this->buscar = '';
+        $this->filtroEstado = '';
+        $this->filtroMarcaId = null;
+        $this->filtroCategoriaId = null;
+        $this->filtroSubcategoriaId = null;
+    }
+
+    public function updatedCategoriaId(): void
+    {
+        $this->subcategoria_id = null;
+    }
+
+    public function updatedFiltroCategoriaId(): void
+    {
+        $this->filtroSubcategoriaId = null;
     }
 
     public function nuevo(): void
@@ -37,7 +59,7 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function cerrarModal(): void
     {
-        $this->reset(['mostrarModal', 'registroId', 'nombre', 'marca_id', 'abreviatura', 'permite_decimales']);
+        $this->reset(['mostrarModal', 'registroId', 'nombre', 'marca_id', 'categoria_id', 'subcategoria_id', 'abreviatura', 'permite_decimales']);
         $this->resetValidation();
     }
 
@@ -47,15 +69,53 @@ new #[Layout('layouts.app')] class extends Component {
         Gate::authorize('viewAny', $clase);
         $query = $clase::query();
         if ($this->tipo === 'modelos') {
-            $query->with('marca');
+            $query->with('marca', 'categoria', 'subcategoria');
         }
 
-        return $query->when(trim($this->buscar) !== '', fn ($q) => $q->whereRaw('LOWER(nombre) LIKE ?', ['%'.mb_strtolower(trim($this->buscar)).'%']))->orderBy('nombre')->get();
+        return $query
+            ->when(trim($this->buscar) !== '', fn ($q) => $q->whereRaw('LOWER(nombre) LIKE ?', ['%'.mb_strtolower(trim($this->buscar)).'%']))
+            ->when($this->filtroEstado !== '', fn ($q) => $q->where('activo', $this->filtroEstado === 'activo'))
+            ->when($this->tipo === 'modelos' && $this->filtroMarcaId, fn ($q) => $q->where('marca_id', (int) $this->filtroMarcaId))
+            ->when($this->tipo === 'modelos' && $this->filtroCategoriaId, fn ($q) => $q->where('categoria_id', (int) $this->filtroCategoriaId))
+            ->when($this->tipo === 'modelos' && $this->filtroSubcategoriaId, fn ($q) => $q->where('subcategoria_id', (int) $this->filtroSubcategoriaId))
+            ->orderBy('nombre')
+            ->get();
+    }
+
+    public function marcasFiltro()
+    {
+        return Marca::orderBy('nombre')->get();
+    }
+
+    public function categoriasFiltro()
+    {
+        return Categoria::orderBy('orden')->get();
+    }
+
+    public function subcategoriasFiltro()
+    {
+        return Subcategoria::when($this->filtroCategoriaId, fn ($q) => $q->where('categoria_id', (int) $this->filtroCategoriaId))
+            ->orderBy('orden')
+            ->get();
     }
 
     public function marcas()
     {
         return Marca::where('activo', true)->orderBy('nombre')->get();
+    }
+
+    public function categorias()
+    {
+        return Categoria::where('activo', true)->orderBy('orden')->get();
+    }
+
+    public function subcategorias()
+    {
+        if (! $this->categoria_id) {
+            return collect();
+        }
+
+        return Subcategoria::where('activo', true)->where('categoria_id', (int) $this->categoria_id)->orderBy('orden')->get();
     }
 
     public function editar(int $id): void
@@ -66,6 +126,8 @@ new #[Layout('layouts.app')] class extends Component {
         $this->registroId = $id;
         $this->nombre = $registro->nombre;
         $this->marca_id = $registro->marca_id;
+        $this->categoria_id = $registro->categoria_id;
+        $this->subcategoria_id = $registro->subcategoria_id;
         $this->abreviatura = $registro->abreviatura ?? '';
         $this->permite_decimales = (bool) $registro->permite_decimales;
         $this->resetValidation();
@@ -75,8 +137,8 @@ new #[Layout('layouts.app')] class extends Component {
     public function guardar(CatalogoService $service): void
     {
         $service->guardar($this->tipo, [
-            'nombre' => $this->nombre, 'marca_id' => $this->marca_id,
-            'abreviatura' => $this->abreviatura, 'permite_decimales' => $this->permite_decimales,
+            'nombre' => $this->nombre, 'marca_id' => $this->marca_id, 'categoria_id' => $this->categoria_id,
+            'subcategoria_id' => $this->subcategoria_id, 'abreviatura' => $this->abreviatura, 'permite_decimales' => $this->permite_decimales,
         ], $this->registroId);
         $this->cerrarModal();
         session()->flash('mensaje', 'Catálogo actualizado correctamente.');
@@ -117,6 +179,35 @@ new #[Layout('layouts.app')] class extends Component {
     </div>
     <div class="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
         <label class="block text-sm font-medium sm:max-w-md">Buscar<input wire:model.live.debounce.300ms="buscar" type="search" class="block mt-1 w-full rounded-md border-slate-300 text-sm"></label>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <label class="block text-sm font-medium">Estado
+                <select wire:model.live="filtroEstado" class="block mt-1 w-full rounded-md border-slate-300 text-sm">
+                    <option value="">Todos</option>
+                    <option value="activo">Activo</option>
+                    <option value="inactivo">Inactivo</option>
+                </select>
+            </label>
+            @if($tipo === 'modelos')
+                <label class="block text-sm font-medium">Marca
+                    <select wire:model.live="filtroMarcaId" class="block mt-1 w-full rounded-md border-slate-300 text-sm">
+                        <option value="">Todas las marcas</option>
+                        @foreach($this->marcasFiltro() as $marca)<option value="{{ $marca->id }}">{{ $marca->nombre }}{{ $marca->activo ? '' : ' (Inactivo)' }}</option>@endforeach
+                    </select>
+                </label>
+                <label class="block text-sm font-medium">Categoría
+                    <select wire:model.live="filtroCategoriaId" class="block mt-1 w-full rounded-md border-slate-300 text-sm">
+                        <option value="">Todas las categorías</option>
+                        @foreach($this->categoriasFiltro() as $categoria)<option value="{{ $categoria->id }}">{{ $categoria->nombre }}{{ $categoria->activo ? '' : ' (Inactivo)' }}</option>@endforeach
+                    </select>
+                </label>
+                <label class="block text-sm font-medium">Subcategoría
+                    <select wire:model.live="filtroSubcategoriaId" class="block mt-1 w-full rounded-md border-slate-300 text-sm">
+                        <option value="">Todas las subcategorías</option>
+                        @foreach($this->subcategoriasFiltro() as $subcategoria)<option value="{{ $subcategoria->id }}">{{ $subcategoria->nombre }}{{ $subcategoria->activo ? '' : ' (Inactivo)' }}</option>@endforeach
+                    </select>
+                </label>
+            @endif
+        </div>
         <div class="max-h-[60vh] overflow-auto overscroll-contain" tabindex="0" role="region" aria-label="Valores del catálogo">
             <table class="min-w-full text-sm divide-y divide-slate-200">
                 <thead class="sticky top-0 z-10 bg-slate-50">
@@ -124,6 +215,8 @@ new #[Layout('layouts.app')] class extends Component {
                         <th class="p-3 text-left">{{ $tipo === 'modelos' ? 'Modelo' : 'Nombre' }}</th>
                         @if($tipo === 'modelos')
                             <th class="p-3 text-left">Marca</th>
+                            <th class="p-3 text-left">Categoría</th>
+                            <th class="p-3 text-left">Subcategoría</th>
                         @elseif($tipo === 'unidades')
                             <th class="p-3 text-left">Abreviatura</th>
                             <th class="p-3 text-left">Tipo de cantidad</th>
@@ -140,6 +233,8 @@ new #[Layout('layouts.app')] class extends Component {
                             <td class="p-3 font-medium">{{ $registro->nombre }}</td>
                             @if($tipo === 'modelos')
                                 <td class="p-3">{{ $registro->marca->nombre }}</td>
+                                <td class="p-3">{{ $registro->categoria?->nombre ?? '—' }}</td>
+                                <td class="p-3">{{ $registro->subcategoria?->nombre ?? '—' }}</td>
                             @elseif($tipo === 'unidades')
                                 <td class="p-3">{{ $registro->abreviatura }}</td>
                                 <td class="p-3">{{ $registro->permite_decimales ? 'Decimales' : 'Enteros' }}</td>
@@ -157,7 +252,7 @@ new #[Layout('layouts.app')] class extends Component {
                             @endcan
                         </tr>
                     @empty
-                        <tr><td colspan="{{ ($tipo === 'modelos' ? 3 : ($tipo === 'unidades' ? 4 : 2)) + (auth()->user()->isAdmin() ? 1 : 0) }}" class="p-6 text-center text-slate-500">Sin registros.</td></tr>
+                        <tr><td colspan="{{ ($tipo === 'modelos' ? 5 : ($tipo === 'unidades' ? 4 : 2)) + (auth()->user()->isAdmin() ? 1 : 0) }}" class="p-6 text-center text-slate-500">Sin registros.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -182,6 +277,22 @@ new #[Layout('layouts.app')] class extends Component {
                             @foreach($this->marcas() as $marca)<option value="{{ $marca->id }}">{{ $marca->nombre }}</option>@endforeach
                         </select>
                         @error('marca_id') <p class="text-sm text-red-700">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label for="catalogo-categoria" class="block text-sm font-medium mb-1">Categoría</label>
+                        <select id="catalogo-categoria" wire:model.live="categoria_id" class="w-full rounded-md border-slate-300 text-sm">
+                            <option value="">Seleccionar categoría</option>
+                            @foreach($this->categorias() as $categoria)<option value="{{ $categoria->id }}">{{ $categoria->nombre }}</option>@endforeach
+                        </select>
+                        @error('categoria_id') <p class="text-sm text-red-700">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label for="catalogo-subcategoria" class="block text-sm font-medium mb-1">Subcategoría</label>
+                        <select id="catalogo-subcategoria" wire:model="subcategoria_id" @disabled(! $categoria_id) class="w-full rounded-md border-slate-300 text-sm disabled:bg-slate-100">
+                            <option value="">Sin subcategoría</option>
+                            @foreach($this->subcategorias() as $subcategoria)<option value="{{ $subcategoria->id }}">{{ $subcategoria->nombre }}</option>@endforeach
+                        </select>
+                        @error('subcategoria_id') <p class="text-sm text-red-700">{{ $message }}</p> @enderror
                     </div>
                 @endif
                 <div>

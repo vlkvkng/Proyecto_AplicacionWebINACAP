@@ -39,4 +39,9 @@ class Categoria extends Model
     {
         return $this->hasMany(Equipo::class, 'categoria_id');
     }
+
+    public function modelos(): HasMany
+    {
+        return $this->hasMany(ModeloEquipo::class, 'categoria_id');
+    }
 }
