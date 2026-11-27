@@ -7,7 +7,6 @@ use Livewire\Volt\Component;
 
 new #[Layout('layouts.app')] class extends Component
 {
-    public int $stock_minimo_clases_default = 5;
     public int $alerta_mantenimiento_dias = 90;
     public int $minimo_cotizaciones_adjudicacion = 3;
     public bool $notificar_incidencias_pdf = true;
@@ -18,7 +17,6 @@ new #[Layout('layouts.app')] class extends Component
             abort(403, 'Acceso restringido exclusivamente a Administradores.');
         }
 
-        $this->stock_minimo_clases_default = (int) ParametroSistema::get('stock_minimo_clases_default', 5);
         $this->alerta_mantenimiento_dias = (int) ParametroSistema::get('alerta_mantenimiento_dias', 90);
         $this->minimo_cotizaciones_adjudicacion = (int) ParametroSistema::get('minimo_cotizaciones_adjudicacion', 3);
         $this->notificar_incidencias_pdf = (bool) ParametroSistema::get('notificar_incidencias_pdf', true);
@@ -26,24 +24,15 @@ new #[Layout('layouts.app')] class extends Component
 
     public function guardar(): void
     {
+        abort_unless(Auth::user()->activo && Auth::user()->isAdmin(), 403);
         $this->validate([
-            'stock_minimo_clases_default' => 'required|integer|min:0|max:100',
             'alerta_mantenimiento_dias' => 'required|integer|min:1|max:365',
             'minimo_cotizaciones_adjudicacion' => 'required|integer|in:2,3',
             'notificar_incidencias_pdf' => 'boolean',
         ], [
-            'stock_minimo_clases_default.required' => 'El stock mínimo de clases es obligatorio.',
-            'stock_minimo_clases_default.min' => 'El stock mínimo no puede ser negativo.',
             'alerta_mantenimiento_dias.required' => 'La frecuencia de alertas es obligatoria.',
             'minimo_cotizaciones_adjudicacion.in' => 'El mínimo de cotizaciones debe ser 2 o 3 según la normativa institucional.',
         ]);
-
-        ParametroSistema::set(
-            'stock_minimo_clases_default',
-            $this->stock_minimo_clases_default,
-            'integer',
-            'Cantidad piso de unidades operativas reservadas para docencia en pañol'
-        );
 
         ParametroSistema::set(
             'alerta_mantenimiento_dias',
@@ -91,19 +80,7 @@ new #[Layout('layouts.app')] class extends Component
 
     <!-- Formulario de Parámetros -->
     <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-6">
-        <!-- 1. Stock Mínimo Reservado para Clases -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start pb-5 border-b border-slate-100">
-            <div class="md:col-span-2">
-                <label class="block text-sm font-bold text-slate-900">Stock Mínimo Reservado para Clases (Piso Operativo)</label>
-                <p class="text-xs text-slate-500 mt-0.5">
-                    Cantidad piso de unidades que deben permanecer reservadas en pañol para talleres docentes antes de autorizar préstamos a estudiantes.
-                </p>
-            </div>
-            <div>
-                <input wire:model="stock_minimo_clases_default" type="number" min="0" max="100" class="w-full text-sm rounded-lg border-slate-300 focus:border-red-600 focus:ring-red-600">
-                @error('stock_minimo_clases_default') <span class="text-[11px] text-red-600 font-semibold">{{ $message }}</span> @enderror
-            </div>
-        </div>
+        <p class="text-sm text-slate-600">Las reservas para clases se configuran por producto desde Equipos e Insumos.</p>
 
         <!-- 2. Mínimo de Cotizaciones para Adjudicación -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start pb-5 border-b border-slate-100">

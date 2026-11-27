@@ -8,6 +8,7 @@ use App\Models\Mantenimiento;
 use App\Models\Proveedor;
 use App\Models\Subcategoria;
 use App\Models\Ubicacion;
+use App\Services\CatalogoService;
 use Carbon\Carbon;
 use Illuminate\Database\Seeder;
 
@@ -923,6 +924,7 @@ class CategoriasEquiposSeeder extends Seeder
         ];
 
         foreach ($equipos as $eqData) {
+            app(CatalogoService::class)->asegurarModelo($eqData['marca'], $eqData['modelo']);
             Equipo::updateOrCreate(
                 ['codigo_barras' => $eqData['codigo_barras']],
                 $eqData

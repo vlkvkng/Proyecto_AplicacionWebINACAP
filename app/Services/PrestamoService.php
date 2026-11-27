@@ -14,7 +14,6 @@ use App\Models\Equipo;
 use App\Models\Falla;
 use App\Models\Insumo;
 use App\Models\MovimientoInventario;
-use App\Models\ParametroSistema;
 use App\Models\SolicitudMaterial;
 use App\Models\Ubicacion;
 use App\Models\User;
@@ -145,11 +144,13 @@ class PrestamoService
                 }
 
                 if ($insumoId !== null) {
-                    if (! Insumo::where('id', $insumoId)->exists()) {
+                    $insumo = Insumo::find($insumoId);
+                    if (! $insumo) {
                         throw ValidationException::withMessages([
                             "items.{$index}.insumo_id" => "El insumo especificado (ID: {$insumoId}) no existe.",
                         ]);
                     }
+                    app(CatalogoService::class)->validarCantidad($insumo->unidad, $cantidad, "items.{$index}.cantidad");
                 }
 
                 DetalleSolicitud::create([
@@ -303,8 +304,8 @@ class PrestamoService
             $receptorCredencialRut,
             $credencialVerificada,
             $horaEntrega,
-            $horaDevolucionAcordada,
-            $exigirValidacionCredencial
+            $horaDevolucionAcordada
+
         ) {
             // Bloqueo pesimista de la cabecera de la solicitud
             /** @var SolicitudMaterial $solicitudBloqueada */
@@ -336,7 +337,7 @@ class PrestamoService
             }
 
             // Identificar si corresponde a un préstamo directo a estudiante (Sección 3.4)
-            $esPrestamoEstudiante = ($receptorTipo === 'estudiante') && ($exigirValidacionCredencial || $solicitudBloqueada->solicitante?->rol !== 'docente');
+            $esPrestamoEstudiante = $receptorTipo === 'estudiante';
 
             // Registro en la tabla 'entregas'
             $entrega = Entrega::create([
@@ -350,6 +351,9 @@ class PrestamoService
                 'hora_devolucion_acordada' => $horaDevolucionAcordada ?: null,
                 'fecha_entrega' => now(),
             ]);
+
+            $reservas = app(ReservaClasesService::class);
+            $reservas->bloquearEquipos($detallesPendientes->pluck('equipo_id')->filter()->values()->all());
 
             foreach ($detallesPendientes as $detalle) {
                 if ($detalle->equipo_id !== null) {
@@ -365,24 +369,7 @@ class PrestamoService
 
                     // Validación de reserva de clases para préstamos a estudiantes (CP-25, Sección 3.4)
                     if ($esPrestamoEstudiante) {
-                        if ($equipo->reservado_clases) {
-                            throw new StockReservadoClasesException(
-                                "El equipo '{$equipo->nombre}' (código: {$equipo->codigo_barras}) está marcado como reservado exclusivamente para clases docentes."
-                            );
-                        }
-
-                        $stockMinimoClasesDefault = (int) ParametroSistema::get('stock_minimo_clases_default', 1);
-                        $equiposDisponiblesMismoTipo = Equipo::where('nombre', $equipo->nombre)
-                            ->where('estado', 'disponible')
-                            ->lockForUpdate()
-                            ->get(['id'])
-                            ->count();
-
-                        if (($equiposDisponiblesMismoTipo - 1) < $stockMinimoClasesDefault && $equiposDisponiblesMismoTipo <= $stockMinimoClasesDefault) {
-                            throw new StockReservadoClasesException(
-                                "Stock reservado para clases: Quedan {$equiposDisponiblesMismoTipo} unidad(es) del equipo '{$equipo->nombre}', reservadas para el dictado de talleres docentes (umbral mínimo: {$stockMinimoClasesDefault}). Operación rechazada."
-                            );
-                        }
+                        $reservas->validarEquipo($equipo);
                     }
 
                     // Actualizar estado del activo a prestado
@@ -397,6 +384,7 @@ class PrestamoService
                     $insumo = Insumo::where('id', $detalle->insumo_id)->lockForUpdate()->firstOrFail();
 
                     $cantidadADespachar = (float) $detalle->cantidad_solicitada - (float) $detalle->cantidad_entregada;
+                    app(CatalogoService::class)->validarCantidad($insumo->unidad, $cantidadADespachar, 'cantidad');
                     $stockDisponible = (float) $insumo->stock_actual;
 
                     if ($cantidadADespachar > $stockDisponible) {
@@ -567,7 +555,10 @@ class PrestamoService
             foreach ($items as $item) {
                 $tipo = $item['tipo'] ?? null;
                 $id = (int) ($item['id'] ?? 0);
-                $cantidad = isset($item['cantidad']) ? max(1.0, (float) $item['cantidad']) : 1.0;
+                $cantidad = (float) ($item['cantidad'] ?? 1);
+                if (! in_array($tipo, ['equipo', 'insumo'], true) || $id <= 0 || ! is_finite($cantidad) || $cantidad <= 0 || ($tipo === 'equipo' && $cantidad !== 1.0)) {
+                    throw ValidationException::withMessages(['items' => 'Seleccione un producto válido y una cantidad positiva; cada equipo representa una unidad.']);
+                }
 
                 DetalleSolicitud::create([
                     'solicitud_id' => $solicitud->id,

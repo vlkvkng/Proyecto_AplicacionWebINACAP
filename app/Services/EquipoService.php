@@ -5,12 +5,16 @@ namespace App\Services;
 use App\Models\Categoria;
 use App\Models\Documento;
 use App\Models\Equipo;
+use App\Models\ModeloEquipo;
 use App\Models\Subcategoria;
 use App\Models\Ubicacion;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 class EquipoService
@@ -80,6 +84,7 @@ class EquipoService
         $this->validarFichaTecnica($datos);
 
         return DB::transaction(function () use ($datos, $usuarioResponsable) {
+            app(CatalogoService::class)->asegurarModelo($datos['marca'], $datos['modelo']);
             $rutaFoto = 'equipos/default.png';
             $archivoFoto = $datos['fotografia'] ?? null;
 
@@ -117,6 +122,7 @@ class EquipoService
                 'modelo' => trim($datos['modelo']),
                 'numero_serie' => trim($datos['numero_serie']),
                 'estado' => $datos['estado'] ?? 'disponible',
+                'reservado_clases' => (bool) ($datos['reservado_clases'] ?? false),
                 'criticidad' => $criticidad,
                 'ubicacion_id' => $datos['ubicacion_id'],
                 'categoria_id' => $categoriaId,
@@ -152,57 +158,29 @@ class EquipoService
      */
     public function actualizarEquipo(Equipo $equipo, array $datos, ?User $usuarioResponsable = null): Equipo
     {
-        if (isset($datos['nombre']) && ! $this->esNombreEstandarizado($datos['nombre'])) {
-            throw ValidationException::withMessages([
-                'nombre' => 'El nombre del activo incumple la política de estandarización (se prohíben siglas ambiguas).',
-            ]);
+        if ($usuarioResponsable) {
+            Gate::forUser($usuarioResponsable)->authorize('update', $equipo);
         }
-
-        if (isset($datos['numero_serie'])) {
-            $serieLimpia = trim((string) $datos['numero_serie']);
-            if ($serieLimpia === '') {
-                throw ValidationException::withMessages([
-                    'numero_serie' => 'El número de serie de fábrica es obligatorio.',
-                ]);
-            }
-            $existeSerie = Equipo::whereRaw('LOWER(numero_serie) = ?', [mb_strtolower($serieLimpia)])
-                ->where('id', '!=', $equipo->id)
-                ->exists();
-            if ($existeSerie) {
-                throw ValidationException::withMessages([
-                    'numero_serie' => 'El número de serie ya se encuentra registrado en el sistema.',
-                ]);
+        $datos = Arr::only($datos, ['nombre', 'marca', 'modelo', 'numero_serie', 'categoria_id', 'subcategoria_id', 'ubicacion_id', 'fotografia', 'reservado_clases', 'criticidad', 'fecha_adquisicion']);
+        if (($datos['fotografia'] ?? null) === null) {
+            unset($datos['fotografia']);
+        }
+        foreach (['nombre', 'marca', 'modelo', 'numero_serie'] as $campo) {
+            if (isset($datos[$campo])) {
+                $datos[$campo] = trim((string) $datos[$campo]);
             }
         }
-
-        if (isset($datos['ubicacion_id']) && ! Ubicacion::where('id', $datos['ubicacion_id'])->exists()) {
-            throw ValidationException::withMessages([
-                'ubicacion_id' => 'La ubicación especificada no es válida.',
-            ]);
-        }
-
-        if (isset($datos['categoria_id']) && $datos['categoria_id'] !== null && ! Categoria::where('id', $datos['categoria_id'])->exists()) {
-            throw ValidationException::withMessages([
-                'categoria_id' => 'La categoría especificada no es válida.',
-            ]);
-        }
-
-        if (isset($datos['subcategoria_id']) && $datos['subcategoria_id'] !== null) {
-            $sub = Subcategoria::find($datos['subcategoria_id']);
-            if (! $sub) {
-                throw ValidationException::withMessages([
-                    'subcategoria_id' => 'La subcategoría especificada no es válida.',
-                ]);
-            }
-            $catObjetivo = $datos['categoria_id'] ?? $equipo->categoria_id;
-            if ($catObjetivo && (int) $sub->categoria_id !== (int) $catObjetivo) {
-                throw ValidationException::withMessages([
-                    'subcategoria_id' => 'La subcategoría no pertenece a la categoría seleccionada.',
-                ]);
-            }
-        }
+        $this->validarFichaTecnica([...$equipo->getAttributes(), ...$datos], $equipo->id);
 
         return DB::transaction(function () use ($equipo, $datos, $usuarioResponsable) {
+            $reservaService = app(ReservaClasesService::class);
+            $modelos = collect([$reservaService->modelo($equipo)?->id]);
+            if (($datos['marca'] ?? $equipo->marca) !== $equipo->marca || ($datos['modelo'] ?? $equipo->modelo) !== $equipo->modelo) {
+                $modelo = app(CatalogoService::class)->asegurarModelo($datos['marca'] ?? $equipo->marca, $datos['modelo'] ?? $equipo->modelo);
+                $modelos->push($modelo->id);
+            }
+            ModeloEquipo::whereIn('id', $modelos->filter()->unique())->orderBy('id')->lockForUpdate()->get();
+            $equipo = Equipo::whereKey($equipo->id)->lockForUpdate()->firstOrFail();
             $archivoFoto = $datos['fotografia'] ?? null;
             if ($archivoFoto instanceof UploadedFile) {
                 $rutaFoto = $archivoFoto->store('equipos/fotografias', 'public');
@@ -296,7 +274,9 @@ class EquipoService
      * Obtiene las familias/modelos existentes dentro de una subcategoría para el modal Nuevo Equipo (Escenario A).
      *
      * @return \Illuminate\Support\Collection<int, array{
+     *     clave: string,
      *     codigo_base: string,
+     *     referencia_id: int,
      *     nombre: string,
      *     marca: string,
      *     modelo: string,
@@ -313,18 +293,20 @@ class EquipoService
             ->orderBy('codigo_barras')
             ->get();
 
-        return $equipos
+        $familias = $equipos
             ->groupBy(function (Equipo $eq): string {
                 $base = preg_replace('/-\d+$/', '', trim((string) $eq->codigo_barras));
 
-                return $base !== null && $base !== '' ? $base : trim((string) $eq->codigo_barras);
+                return json_encode([$base, $eq->nombre, $eq->marca, $eq->modelo], JSON_THROW_ON_ERROR);
             })
-            ->map(function (Collection $grupo, string $codigoBase): array {
+            ->map(function (Collection $grupo): array {
                 /** @var Equipo $primero */
                 $primero = $grupo->first();
+                $codigoBase = preg_replace('/-\d+$/', '', trim((string) $primero->codigo_barras)) ?: $primero->codigo_barras;
 
                 return [
                     'codigo_base' => $codigoBase,
+                    'referencia_id' => $primero->id,
                     'nombre' => $primero->nombre,
                     'marca' => $primero->marca,
                     'modelo' => $primero->modelo,
@@ -334,6 +316,13 @@ class EquipoService
             })
             ->sortBy('codigo_base')
             ->values();
+
+        $bases = $familias->countBy('codigo_base');
+
+        return $familias->map(fn (array $familia) => [
+            ...$familia,
+            'clave' => $bases[$familia['codigo_base']] > 1 ? $familia['codigo_base'].'@'.$familia['referencia_id'] : $familia['codigo_base'],
+        ]);
     }
 
     /**
@@ -492,13 +481,23 @@ class EquipoService
      *
      * @throws ValidationException
      */
-    protected function validarFichaTecnica(array $datos): void
+    protected function validarFichaTecnica(array $datos, ?int $excluirId = null): void
     {
+        Validator::make($datos, [
+            'codigo_barras' => 'sometimes|string|max:255',
+            'nombre' => 'sometimes|string|max:255',
+            'marca' => 'sometimes|string|max:255',
+            'modelo' => 'sometimes|string|max:255',
+            'numero_serie' => 'sometimes|string|max:255',
+            'reservado_clases' => 'sometimes|boolean',
+            'criticidad' => 'sometimes|in:alta,media,baja',
+            'fecha_adquisicion' => 'sometimes|nullable|date',
+        ])->validate();
         $errores = [];
 
         if (empty($datos['codigo_barras']) || trim($datos['codigo_barras']) === '') {
             $errores['codigo_barras'] = 'El código de barras es un campo obligatorio.';
-        } elseif (Equipo::where('codigo_barras', trim($datos['codigo_barras']))->exists()) {
+        } elseif (Equipo::where('codigo_barras', trim($datos['codigo_barras']))->when($excluirId, fn ($q) => $q->where('id', '!=', $excluirId))->exists()) {
             $errores['codigo_barras'] = 'El código de barras ya se encuentra registrado.';
         }
 
@@ -518,7 +517,7 @@ class EquipoService
 
         if (empty($datos['numero_serie']) || trim((string) $datos['numero_serie']) === '') {
             $errores['numero_serie'] = 'El número de serie de fábrica es obligatorio.';
-        } elseif (Equipo::whereRaw('LOWER(numero_serie) = ?', [mb_strtolower(trim((string) $datos['numero_serie']))])->exists()) {
+        } elseif (Equipo::whereRaw('LOWER(TRIM(numero_serie)) = ?', [mb_strtolower(trim((string) $datos['numero_serie']))])->when($excluirId, fn ($q) => $q->where('id', '!=', $excluirId))->exists()) {
             $errores['numero_serie'] = 'El número de serie ya se encuentra registrado en el sistema.';
         }
 

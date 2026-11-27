@@ -8,7 +8,6 @@ use App\Models\DetalleSolicitud;
 use App\Models\Entrega;
 use App\Models\Equipo;
 use App\Models\Insumo;
-use App\Models\ParametroSistema;
 use App\Models\SolicitudMaterial;
 use App\Services\PrestamoService;
 use Illuminate\Support\Facades\Auth;
@@ -537,16 +536,10 @@ new #[Layout('layouts.app')] class extends Component
                 return;
             }
 
-            if ($equipo->reservado_clases) {
-                $this->errorModalPresencial = "El equipo '{$equipo->nombre}' está marcado como exclusivo para clases docentes y no puede prestarse a estudiantes.";
-                return;
-            }
-
-            $stockMinimoClasesDefault = (int) ParametroSistema::get('stock_minimo_clases_default', 1);
-            $disponiblesMismoTipo = Equipo::where('nombre', $equipo->nombre)->where('estado', 'disponible')->count();
-
-            if ($disponiblesMismoTipo <= $stockMinimoClasesDefault) {
-                $this->errorModalPresencial = "Stock reservado para clases: Quedan {$disponiblesMismoTipo} unidad(es) de '{$equipo->nombre}', reservadas para talleres docentes (umbral mínimo: {$stockMinimoClasesDefault}). No es posible prestar a estudiantes.";
+            try {
+                app(\App\Services\ReservaClasesService::class)->validarEquipo($equipo);
+            } catch (StockReservadoClasesException $e) {
+                $this->errorModalPresencial = $e->getMessage();
                 return;
             }
 
@@ -572,7 +565,8 @@ new #[Layout('layouts.app')] class extends Component
 
             if ($insumo->es_retornable) {
                 $stockMinimoClases = (float) ($insumo->stock_minimo_clases ?? 2);
-                if (((float) $insumo->stock_actual - $stockMinimoClases) < 1.0) {
+                $paso = \App\Models\UnidadMedida::where('clave', mb_strtolower(trim($insumo->unidad)))->value('permite_decimales') ? 0.01 : 1.0;
+                if (((float) $insumo->stock_actual - $stockMinimoClases) < $paso) {
                     $this->errorModalPresencial = "Stock reservado para clases: El insumo retornable '{$insumo->nombre}' cuenta con {$insumo->stock_actual} unidades, de las cuales {$stockMinimoClases} están reservadas para docencia. No es posible prestar a estudiantes.";
                     return;
                 }
@@ -583,8 +577,10 @@ new #[Layout('layouts.app')] class extends Component
                 'id' => $insumo->id,
                 'nombre' => $insumo->nombre,
                 'codigo' => $insumo->codigo_barras,
-                'cantidad' => 1.0,
+                'cantidad' => min(1.0, (float) $insumo->stock_actual - ($insumo->es_retornable ? (float) $insumo->stock_minimo_clases : 0)),
                 'es_retornable' => (bool) $insumo->es_retornable,
+                'unidad' => $insumo->unidad,
+                'paso' => \App\Models\UnidadMedida::where('clave', mb_strtolower(trim($insumo->unidad)))->value('permite_decimales') ? '0.01' : '1',
             ];
         }
     }
@@ -610,7 +606,7 @@ new #[Layout('layouts.app')] class extends Component
             'presencialHoraDevolucion' => 'required|string',
             'presencialTipoDestino' => 'required|in:sala,laboratorio',
             'presencialItems' => 'required|array|min:1',
-            'presencialItems.*.cantidad' => 'required|numeric|min:1',
+            'presencialItems.*.cantidad' => 'required|numeric|min:0.01|max:99999999.99',
         ];
 
         if ($this->presencialTipoDestino === 'sala') {
@@ -690,22 +686,20 @@ new #[Layout('layouts.app')] class extends Component
         $equipos = $queryEquipos->take(12)->get();
         $insumos = $queryInsumos->take(12)->get();
 
-        $stockMinimoClasesDefault = (int) ParametroSistema::get('stock_minimo_clases_default', 1);
-
-        $equipos->transform(function ($eq) use ($stockMinimoClasesDefault) {
-            $disponibles = Equipo::where('nombre', $eq->nombre)->where('estado', 'disponible')->count();
-            $eq->bloqueado_para_estudiante = $eq->reservado_clases || ($disponibles <= $stockMinimoClasesDefault);
-            $eq->motivo_bloqueo = $eq->reservado_clases
-                ? 'Exclusivo Docencia'
-                : ($disponibles <= $stockMinimoClasesDefault ? "Reserva clases ({$disponibles} unid.)" : null);
+        $estados = app(\App\Services\ReservaClasesService::class)->estados($equipos);
+        $equipos->transform(function ($eq) use ($estados) {
+            $eq->bloqueado_para_estudiante = $estados[$eq->id]['bloqueado'];
+            $eq->motivo_bloqueo = $estados[$eq->id]['motivo'];
 
             return $eq;
         });
 
-        $insumos->transform(function ($ins) {
+        $unidades = \App\Models\UnidadMedida::pluck('permite_decimales', 'clave');
+        $insumos->transform(function ($ins) use ($unidades) {
             if ($ins->es_retornable) {
                 $reserva = (float) ($ins->stock_minimo_clases ?? 2);
-                $ins->bloqueado_para_estudiante = ((float) $ins->stock_actual - $reserva) < 1.0;
+                $paso = $unidades->get(mb_strtolower(trim($ins->unidad)), false) ? 0.01 : 1.0;
+                $ins->bloqueado_para_estudiante = ((float) $ins->stock_actual - $reserva) < $paso;
                 $ins->motivo_bloqueo = $ins->bloqueado_para_estudiante ? "Reserva clases ({$ins->stock_actual}/{$reserva})" : null;
             } else {
                 $ins->bloqueado_para_estudiante = false;
@@ -1805,11 +1799,12 @@ new #[Layout('layouts.app')] class extends Component
                                                     @if($it['tipo'] === 'insumo')
                                                         <input
                                                             type="number"
-                                                            step="1"
-                                                            min="1"
+                                                            step="{{ $it['paso'] ?? '1' }}"
+                                                            min="{{ $it['paso'] ?? '1' }}"
                                                             wire:model="presencialItems.{{ $idx }}.cantidad"
                                                             class="w-16 text-xs py-1 px-1.5 border-slate-300 rounded text-center"
                                                         />
+                                                        <span class="block text-[10px] text-slate-500">{{ $it['unidad'] ?? '' }}</span>
                                                     @else
                                                         <span class="font-bold text-slate-700">1</span>
                                                     @endif
