@@ -20,6 +20,7 @@ class DocumentoController extends Controller
         Gate::authorize('view', $documentable);
 
         abort_unless(Storage::disk('local')->exists($documento->ruta), 404);
+        abort_unless($documento->verificarIntegridad(), 409, 'Integridad del documento no verificada.');
 
         return Storage::disk('local')->response($documento->ruta, $documento->nombreDescarga());
     }

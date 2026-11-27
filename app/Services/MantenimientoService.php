@@ -9,6 +9,7 @@ use App\Models\Falla;
 use App\Models\Mantenimiento;
 use App\Models\Proveedor;
 use App\Models\User;
+use App\Support\ArchivoSeguro;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
@@ -148,6 +149,15 @@ class MantenimientoService
     ): Mantenimiento {
         $fecha = is_string($fechaRealizada) ? Carbon::parse($fechaRealizada) : $fechaRealizada;
 
+        if ($informe) {
+            ArchivoSeguro::validar(
+                $informe,
+                ['pdf', 'jpg', 'jpeg', 'png', 'json'],
+                ArchivoSeguro::LIMITE_DOCUMENTOS_KB,
+                'informe_tecnico'
+            );
+        }
+
         return DB::transaction(function () use ($mantenimiento, $fecha, $observaciones, $informe, $subidoPor, $veredicto, $datosVeredicto) {
             $mantenimiento->update([
                 'fecha_realizada' => $fecha->toDateString(),
@@ -165,7 +175,7 @@ class MantenimientoService
                 Documento::create([
                     'tipo' => 'informe_tecnico',
                     'ruta' => $rutaInforme,
-                    'nombre_original' => $informe->getClientOriginalName(),
+                    'nombre_original' => ArchivoSeguro::nombreSeguro($informe->getClientOriginalName()),
                     'hash_sha256' => hash_file('sha256', $informe->getRealPath() ?: $informe->path()),
                     'documentable_type' => Mantenimiento::class,
                     'documentable_id' => $mantenimiento->id,
@@ -215,7 +225,7 @@ class MantenimientoService
                         Documento::create([
                             'tipo' => 'informe_tecnico',
                             'ruta' => $rutaInforme,
-                            'nombre_original' => $informe->getClientOriginalName(),
+                            'nombre_original' => ArchivoSeguro::nombreSeguro($informe->getClientOriginalName()),
                             'hash_sha256' => hash_file('sha256', $informe->getRealPath() ?: $informe->path()),
                             'documentable_type' => Falla::class,
                             'documentable_id' => $falla->id,
@@ -254,7 +264,7 @@ class MantenimientoService
                         Documento::create([
                             'tipo' => 'informe_tecnico',
                             'ruta' => $rutaInforme,
-                            'nombre_original' => $informe->getClientOriginalName(),
+                            'nombre_original' => ArchivoSeguro::nombreSeguro($informe->getClientOriginalName()),
                             'hash_sha256' => hash_file('sha256', $informe->getRealPath() ?: $informe->path()),
                             'documentable_type' => BajaReemplazo::class,
                             'documentable_id' => $propuesta->id,

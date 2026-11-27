@@ -11,6 +11,7 @@ use App\Models\Proveedor;
 use App\Models\Subcategoria;
 use App\Models\Ubicacion;
 use App\Models\UnidadMedida;
+use App\Support\ArchivoSeguro;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
@@ -123,6 +124,7 @@ class ImportacionCsvService
 
     private function preparar(string $modulo, string $ruta, string $duplicados): array
     {
+        ArchivoSeguro::validarRuta($ruta, ['csv'], ArchivoSeguro::LIMITE_CSV_KB, 'archivo');
         EsquemaCsv::comprobar($modulo);
         Gate::authorize('datos.importar', $modulo);
         Validator::make(['duplicados' => $duplicados], ['duplicados' => ['required', Rule::in(['rechazar', 'actualizar', 'saltar'])]])->validate();

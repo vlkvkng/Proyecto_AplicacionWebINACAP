@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Support\Facades\Storage;
 
 class Documento extends Model
 {
@@ -62,6 +63,21 @@ class Documento extends Model
         $nombre = ltrim($nombre, '. ');
 
         return $nombre !== '' ? $nombre : 'documento';
+    }
+
+    public function verificarIntegridad(): bool
+    {
+        $hash = (string) $this->hash_sha256;
+        if (! $this->esPrivado() || $hash === '' || ! preg_match('/^[a-f0-9]{64}$/i', $hash)) {
+            return true;
+        }
+
+        $disco = Storage::disk($this->disco());
+        if (! $disco->exists($this->ruta)) {
+            return false;
+        }
+
+        return hash_equals(strtolower($hash), hash('sha256', (string) $disco->get($this->ruta)));
     }
 
     public function url(): string

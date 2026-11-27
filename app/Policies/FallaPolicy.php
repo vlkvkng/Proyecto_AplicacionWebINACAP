@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\Falla;
 use App\Models\User;
+use App\Support\CarreraScope;
 
 class FallaPolicy
 {
@@ -16,7 +17,7 @@ class FallaPolicy
     }
 
     /**
-     * Ver detalle de falla: Administrador, Pañolero o Docente informante.
+     * Ver detalle de falla: Administrador, Pañolero o Docente de la carrera.
      */
     public function view(User $user, Falla $falla): bool
     {
@@ -24,11 +25,7 @@ class FallaPolicy
             return false;
         }
 
-        if ($user->isAdmin() || $user->isPanolero()) {
-            return true;
-        }
-
-        return (int) $falla->reportada_por === (int) $user->id;
+        return CarreraScope::puedeVerFalla($user, $falla);
     }
 
     /**

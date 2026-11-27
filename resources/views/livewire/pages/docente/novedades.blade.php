@@ -5,6 +5,7 @@ use App\Models\Falla;
 use App\Models\Insumo;
 use App\Models\Ubicacion;
 use App\Services\FallaService;
+use App\Support\CarreraScope;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
@@ -198,9 +199,11 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function misNovedades()
     {
-        $query = Falla::with(['equipo', 'insumo', 'ubicacion', 'reportador'])
-            ->where('reportada_por', Auth::id())
-            ->orderByDesc('id');
+        $query = CarreraScope::filtrarFallas(
+            Falla::with(['equipo', 'insumo', 'ubicacion', 'reportador'])
+                ->orderByDesc('id'),
+            Auth::user()
+        );
 
         if ($this->filtroEstado !== 'todos') {
             $query->where('estado', $this->filtroEstado);

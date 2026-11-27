@@ -13,6 +13,7 @@ use App\Models\EnvioCotizacion;
 use App\Models\Proveedor;
 use App\Models\SolicitudCotizacion;
 use App\Models\User;
+use App\Support\ArchivoSeguro;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -149,6 +150,15 @@ class CotizacionService
         ?UploadedFile $archivo = null,
         ?User $subidoPor = null
     ): Cotizacion {
+        if ($archivo) {
+            ArchivoSeguro::validar(
+                $archivo,
+                ['pdf', 'jpg', 'jpeg', 'png', 'json'],
+                ArchivoSeguro::LIMITE_DOCUMENTOS_KB,
+                'archivoCotizacion'
+            );
+        }
+
         if ($montoTotal <= 0) {
             throw new InvalidArgumentException('El monto total ofertado en la cotización debe ser superior a cero.');
         }
@@ -191,7 +201,7 @@ class CotizacionService
                 Documento::create([
                     'tipo' => 'cotizacion',
                     'ruta' => $ruta,
-                    'nombre_original' => $archivo->getClientOriginalName(),
+                    'nombre_original' => ArchivoSeguro::nombreSeguro($archivo->getClientOriginalName()),
                     'hash_sha256' => $hash,
                     'documentable_type' => Cotizacion::class,
                     'documentable_id' => $cotizacion->id,

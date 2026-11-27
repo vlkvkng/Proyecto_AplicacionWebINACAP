@@ -619,12 +619,14 @@ new #[Layout('layouts.app')] class extends Component
         abort_unless($documento->documentable, 404);
         Gate::authorize('view', $documento->documentable);
 
-        if (!Storage::disk($documento->disco())->exists($documento->ruta)) {
+        if (! Storage::disk($documento->disco())->exists($documento->ruta)) {
             session()->flash('error', 'El archivo no se encuentra disponible en el almacenamiento.');
             return null;
         }
 
-        return Storage::disk($documento->disco())->download($documento->ruta, $documento->nombre_original);
+        abort_unless($documento->verificarIntegridad(), 409, 'Integridad del documento no verificada.');
+
+        return Storage::disk($documento->disco())->download($documento->ruta, $documento->nombreDescarga());
     }
 }; ?>
 

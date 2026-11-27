@@ -9,6 +9,7 @@ use App\Models\ModeloEquipo;
 use App\Models\Subcategoria;
 use App\Models\Ubicacion;
 use App\Models\User;
+use App\Support\ArchivoSeguro;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
@@ -141,7 +142,7 @@ class EquipoService
             Documento::create([
                 'tipo' => 'otro',
                 'ruta' => $rutaFoto,
-                'nombre_original' => $archivoFoto instanceof UploadedFile ? $archivoFoto->getClientOriginalName() : basename($rutaFoto),
+                'nombre_original' => ArchivoSeguro::nombreSeguro($archivoFoto instanceof UploadedFile ? $archivoFoto->getClientOriginalName() : basename($rutaFoto)),
                 'hash_sha256' => hash('sha256', $rutaFoto.'|'.$equipo->id.'|'.microtime(true)),
                 'documentable_type' => Equipo::class,
                 'documentable_id' => $equipo->id,
@@ -192,7 +193,7 @@ class EquipoService
                 Documento::create([
                     'tipo' => 'otro',
                     'ruta' => $rutaFoto,
-                    'nombre_original' => $archivoFoto->getClientOriginalName(),
+                    'nombre_original' => ArchivoSeguro::nombreSeguro($archivoFoto->getClientOriginalName()),
                     'hash_sha256' => hash('sha256', $rutaFoto.'|'.$equipo->id.'|'.microtime(true)),
                     'documentable_type' => Equipo::class,
                     'documentable_id' => $equipo->id,
@@ -541,11 +542,15 @@ class EquipoService
         }
 
         if (isset($datos['fotografia']) && $datos['fotografia'] instanceof UploadedFile) {
-            $ext = strtolower($datos['fotografia']->getClientOriginalExtension() ?: $datos['fotografia']->extension() ?: '');
-            if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
-                $errores['fotografia'] = 'La fotografía del equipo debe ser un archivo de imagen válido (jpg, jpeg, png, webp).';
-            } elseif ($datos['fotografia']->getSize() > 5 * 1024 * 1024) {
-                $errores['fotografia'] = 'La fotografía del equipo no debe superar los 5 MB.';
+            try {
+                ArchivoSeguro::validar(
+                    $datos['fotografia'],
+                    ['jpg', 'jpeg', 'png', 'webp'],
+                    ArchivoSeguro::LIMITE_FOTOS_KB,
+                    'fotografia'
+                );
+            } catch (ValidationException $e) {
+                $errores['fotografia'] = $e->errors()['fotografia'][0] ?? 'La fotografía del equipo no es válida.';
             }
         }
 

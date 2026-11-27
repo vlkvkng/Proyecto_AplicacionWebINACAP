@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\SolicitudMaterial;
 use App\Models\User;
+use App\Support\CarreraScope;
 
 class SolicitudMaterialPolicy
 {
@@ -16,7 +17,7 @@ class SolicitudMaterialPolicy
     }
 
     /**
-     * Docente ve sus propias solicitudes; Pañolero y Admin ven todas.
+     * Docente ve solicitudes de sus carreras; Pañolero y Admin ven todas.
      */
     public function view(User $user, SolicitudMaterial $solicitud): bool
     {
@@ -24,11 +25,7 @@ class SolicitudMaterialPolicy
             return false;
         }
 
-        if ($user->isAdmin() || $user->isPanolero()) {
-            return true;
-        }
-
-        return (int) $solicitud->solicitante_id === (int) $user->id;
+        return CarreraScope::puedeVerSolicitud($user, $solicitud);
     }
 
     /**
@@ -52,7 +49,9 @@ class SolicitudMaterialPolicy
             return true;
         }
 
-        return (int) $solicitud->solicitante_id === (int) $user->id && $solicitud->estado === 'pendiente';
+        return (int) $solicitud->solicitante_id === (int) $user->id
+            && $solicitud->estado === 'pendiente'
+            && CarreraScope::puedeVerSolicitud($user, $solicitud);
     }
 
     /**

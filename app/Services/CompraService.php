@@ -11,9 +11,11 @@ use App\Models\Insumo;
 use App\Models\Proveedor;
 use App\Models\RecepcionCompra;
 use App\Models\User;
+use App\Support\ArchivoSeguro;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
@@ -104,6 +106,13 @@ class CompraService
 
         $hashSha256 = null;
         if ($archivoDocumento) {
+            ArchivoSeguro::validar(
+                $archivoDocumento,
+                ['pdf', 'jpg', 'jpeg', 'png', 'txt', 'json'],
+                ArchivoSeguro::LIMITE_DOCUMENTOS_KB,
+                'archivoDocumento'
+            );
+
             $hashSha256 = $this->ocrService->calcularHash($archivoDocumento);
             // CP-10: Detección preventiva de duplicidad de documentos
             $this->ocrService->validarNoDuplicado(
@@ -138,107 +147,115 @@ class CompraService
 
         // Ejecución transaccional atómica obligatoria (PI-01 y Regla GEMINI)
         $rutaAlmacenada = null;
+        $claveDocumento = $hashSha256 ?? hash('sha256', implode('|', [
+            $datosCompra['proveedor_id'] ?? '',
+            $datosCompra['numero_documento'] ?? '',
+            $datosCompra['fecha'] ?? '',
+        ]));
+        $claveBloqueo = 'compra-documento:'.$claveDocumento;
         try {
-            return DB::transaction(function () use ($datosCompra, $detalles, $totalesLineas, $usuario, $archivoDocumento, $hashSha256, $carrera, $montoTotal, $montoNeto, $montoIva, $descuento, &$rutaAlmacenada) {
-                // Paso 1: Descuento presupuestario atómico con bloqueo pesimista lockForUpdate() (CP-15, PI-04)
-                $anio = (int) date('Y', strtotime($datosCompra['fecha']));
-                $movimientoPresupuesto = $this->presupuestoService->descontarPresupuesto(
-                    $carrera,
-                    $montoTotal,
-                    $usuario,
-                    null,
-                    $anio
-                );
+            return Cache::lock($claveBloqueo, 60)->block(10, function () use ($datosCompra, $detalles, $totalesLineas, $usuario, $archivoDocumento, $hashSha256, $carrera, $montoTotal, $montoNeto, $montoIva, $descuento, &$rutaAlmacenada) {
+                return DB::transaction(function () use ($datosCompra, $detalles, $totalesLineas, $usuario, $archivoDocumento, $hashSha256, $carrera, $montoTotal, $montoNeto, $montoIva, $descuento, &$rutaAlmacenada) {
+                    // Paso 1: Descuento presupuestario atómico con bloqueo pesimista lockForUpdate() (CP-15, PI-04)
+                    $anio = (int) date('Y', strtotime($datosCompra['fecha']));
+                    $movimientoPresupuesto = $this->presupuestoService->descontarPresupuesto(
+                        $carrera,
+                        $montoTotal,
+                        $usuario,
+                        null,
+                        $anio
+                    );
 
-                // Paso 2: Creación de la cabecera de Compra
-                /** @var Compra $compra */
-                $compra = Compra::create([
-                    'adjudicacion_id' => $datosCompra['adjudicacion_id'] ?? null,
-                    'proveedor_id' => $datosCompra['proveedor_id'],
-                    'carrera_id' => $carrera->id,
-                    'numero_documento' => trim($datosCompra['numero_documento']),
-                    'fecha' => $datosCompra['fecha'],
-                    'monto_total' => $montoTotal,
-                    'monto_neto' => $montoNeto, 'monto_iva' => $montoIva, 'descuento' => $descuento,
-                    'estado' => 'pendiente_recepcion',
-                ]);
+                    // Paso 2: Creación de la cabecera de Compra
+                    /** @var Compra $compra */
+                    $compra = Compra::create([
+                        'adjudicacion_id' => $datosCompra['adjudicacion_id'] ?? null,
+                        'proveedor_id' => $datosCompra['proveedor_id'],
+                        'carrera_id' => $carrera->id,
+                        'numero_documento' => trim($datosCompra['numero_documento']),
+                        'fecha' => $datosCompra['fecha'],
+                        'monto_total' => $montoTotal,
+                        'monto_neto' => $montoNeto, 'monto_iva' => $montoIva, 'descuento' => $descuento,
+                        'estado' => 'pendiente_recepcion',
+                    ]);
 
-                // Vincular el movimiento presupuestario a la compra registrada
-                $movimientoPresupuesto->update(['compra_id' => $compra->id]);
+                    // Vincular el movimiento presupuestario a la compra registrada
+                    $movimientoPresupuesto->update(['compra_id' => $compra->id]);
 
-                // Paso 3: Guardar líneas de detalle y actualizar existencias en inventario (CP-09, PI-01)
-                $recepciones = [];
-                foreach ($detalles as $indice => $linea) {
-                    $insumoId = $linea['insumo_id'] ?? null;
-                    $tipo = $linea['tipo_item'] ?? ($insumoId ? 'insumo' : 'otro');
-                    if ($tipo === 'equipo') {
-                        $recibida = count($linea['unidades'] ?? []);
-                        if (isset($linea['cantidad_recibida']) && (float) $linea['cantidad_recibida'] !== (float) $recibida) {
-                            throw ValidationException::withMessages(["items.{$indice}.cantidad_recibida" => 'Complete la serie y ubicación de cada unidad que desea recibir.']);
+                    // Paso 3: Guardar líneas de detalle y actualizar existencias en inventario (CP-09, PI-01)
+                    $recepciones = [];
+                    foreach ($detalles as $indice => $linea) {
+                        $insumoId = $linea['insumo_id'] ?? null;
+                        $tipo = $linea['tipo_item'] ?? ($insumoId ? 'insumo' : 'otro');
+                        if ($tipo === 'equipo') {
+                            $recibida = count($linea['unidades'] ?? []);
+                            if (isset($linea['cantidad_recibida']) && (float) $linea['cantidad_recibida'] !== (float) $recibida) {
+                                throw ValidationException::withMessages(["items.{$indice}.cantidad_recibida" => 'Complete la serie y ubicación de cada unidad que desea recibir.']);
+                            }
+                        } else {
+                            $recibida = $tipo === 'otro' ? (float) $linea['cantidad'] : (float) ($linea['cantidad_recibida'] ?? $linea['cantidad']);
                         }
-                    } else {
-                        $recibida = $tipo === 'otro' ? (float) $linea['cantidad'] : (float) ($linea['cantidad_recibida'] ?? $linea['cantidad']);
-                    }
-                    if ($recibida < 0 || $recibida > (float) $linea['cantidad']) {
-                        throw ValidationException::withMessages(["items.{$indice}.cantidad_recibida" => 'La cantidad recibida debe estar entre cero y la cantidad facturada.']);
-                    }
-                    $cantidad = (float) $linea['cantidad'];
-                    $costoUnitario = (float) $linea['costo_unitario'];
-                    $totalLinea = $totalesLineas[$indice];
+                        if ($recibida < 0 || $recibida > (float) $linea['cantidad']) {
+                            throw ValidationException::withMessages(["items.{$indice}.cantidad_recibida" => 'La cantidad recibida debe estar entre cero y la cantidad facturada.']);
+                        }
+                        $cantidad = (float) $linea['cantidad'];
+                        $costoUnitario = (float) $linea['costo_unitario'];
+                        $totalLinea = $totalesLineas[$indice];
 
-                    $detalle = CompraDetalle::create([
-                        'compra_id' => $compra->id,
-                        'insumo_id' => $tipo === 'insumo' ? $insumoId : null,
-                        'tipo_item' => $tipo, 'cantidad_recibida' => $tipo === 'otro' ? $cantidad : 0,
-                        'codigo_proveedor' => trim($linea['codigo_proveedor'] ?? '') ?: null,
-                        'ficha_equipo' => $tipo === 'equipo' ? ($linea['ficha_equipo'] ?? []) : null,
-                        'descripcion' => trim($linea['descripcion']),
-                        'cantidad' => $cantidad,
-                        'costo_unitario' => $costoUnitario,
-                        'impuesto' => $totalLinea['impuesto'],
-                        'descuento_porcentaje' => $totalLinea['descuento_porcentaje'],
-                        'descuento_monto' => $totalLinea['descuento_monto'],
+                        $detalle = CompraDetalle::create([
+                            'compra_id' => $compra->id,
+                            'insumo_id' => $tipo === 'insumo' ? $insumoId : null,
+                            'tipo_item' => $tipo, 'cantidad_recibida' => $tipo === 'otro' ? $cantidad : 0,
+                            'codigo_proveedor' => trim($linea['codigo_proveedor'] ?? '') ?: null,
+                            'ficha_equipo' => $tipo === 'equipo' ? ($linea['ficha_equipo'] ?? []) : null,
+                            'descripcion' => trim($linea['descripcion']),
+                            'cantidad' => $cantidad,
+                            'costo_unitario' => $costoUnitario,
+                            'impuesto' => $totalLinea['impuesto'],
+                            'descuento_porcentaje' => $totalLinea['descuento_porcentaje'],
+                            'descuento_monto' => $totalLinea['descuento_monto'],
+                        ]);
+
+                        if ($tipo !== 'otro' && $recibida > 0) {
+                            $recepciones[] = ['detalle_id' => $detalle->id, 'cantidad' => $recibida, 'ficha_equipo' => $tipo === 'equipo' ? ($linea['ficha_equipo'] ?? []) : [], 'unidades' => $tipo === 'equipo' ? ($linea['unidades'] ?? []) : []];
+                        }
+                    }
+                    if ($recepciones !== []) {
+                        app(RecepcionCompraService::class)->registrar($compra, $recepciones, $usuario, $datosCompra['clave_recepcion'] ?? (string) Str::uuid());
+                    } elseif (! $compra->detalles()->where('tipo_item', '!=', 'otro')->exists()) {
+                        $compra->update(['estado' => 'ingresada_inventario']);
+                    }
+
+                    // Paso 4: Almacenar respaldo digital del documento con su hash SHA-256 (CP-10)
+                    if ($archivoDocumento && $hashSha256) {
+                        $tipoDoc = $datosCompra['tipo_documento'] ?? 'factura';
+                        $rutaAlmacenada = $archivoDocumento->store('documentos/compras', 'local');
+                        if (! $rutaAlmacenada) {
+                            throw new \RuntimeException('No se pudo guardar el respaldo de la factura.');
+                        }
+
+                        Documento::create([
+                            'tipo' => $tipoDoc,
+                            'ruta' => $rutaAlmacenada,
+                            'nombre_original' => ArchivoSeguro::nombreSeguro($archivoDocumento->getClientOriginalName()),
+                            'hash_sha256' => $hashSha256,
+                            'documentable_type' => Compra::class,
+                            'documentable_id' => $compra->id,
+                            'subido_por' => $usuario->id,
+                            'creado_en' => now(),
+                        ]);
+                    }
+
+                    return $compra->refresh()->load([
+                        'proveedor',
+                        'carrera',
+                        'detalles.insumo',
+                        'movimientosPresupuesto',
+                        'movimientosInventario',
+                        'documentos',
+                        'detalles.equipos', 'recepciones.usuario',
                     ]);
-
-                    if ($tipo !== 'otro' && $recibida > 0) {
-                        $recepciones[] = ['detalle_id' => $detalle->id, 'cantidad' => $recibida, 'ficha_equipo' => $tipo === 'equipo' ? ($linea['ficha_equipo'] ?? []) : [], 'unidades' => $tipo === 'equipo' ? ($linea['unidades'] ?? []) : []];
-                    }
-                }
-                if ($recepciones !== []) {
-                    app(RecepcionCompraService::class)->registrar($compra, $recepciones, $usuario, $datosCompra['clave_recepcion'] ?? (string) Str::uuid());
-                } elseif (! $compra->detalles()->where('tipo_item', '!=', 'otro')->exists()) {
-                    $compra->update(['estado' => 'ingresada_inventario']);
-                }
-
-                // Paso 4: Almacenar respaldo digital del documento con su hash SHA-256 (CP-10)
-                if ($archivoDocumento && $hashSha256) {
-                    $tipoDoc = $datosCompra['tipo_documento'] ?? 'factura';
-                    $rutaAlmacenada = $archivoDocumento->store('documentos/compras', 'local');
-                    if (! $rutaAlmacenada) {
-                        throw new \RuntimeException('No se pudo guardar el respaldo de la factura.');
-                    }
-
-                    Documento::create([
-                        'tipo' => $tipoDoc,
-                        'ruta' => $rutaAlmacenada,
-                        'nombre_original' => $archivoDocumento->getClientOriginalName(),
-                        'hash_sha256' => $hashSha256,
-                        'documentable_type' => Compra::class,
-                        'documentable_id' => $compra->id,
-                        'subido_por' => $usuario->id,
-                        'creado_en' => now(),
-                    ]);
-                }
-
-                return $compra->refresh()->load([
-                    'proveedor',
-                    'carrera',
-                    'detalles.insumo',
-                    'movimientosPresupuesto',
-                    'movimientosInventario',
-                    'documentos',
-                    'detalles.equipos', 'recepciones.usuario',
-                ]);
+                });
             });
         } catch (Throwable $e) {
             if ($rutaAlmacenada) {

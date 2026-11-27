@@ -7,6 +7,7 @@ use App\Models\Documento;
 use App\Models\Equipo;
 use App\Models\Falla;
 use App\Models\User;
+use App\Support\ArchivoSeguro;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -45,6 +46,17 @@ class BajaReemplazoService
             ]);
         }
 
+        foreach ($documentosAdjuntos as $archivo) {
+            if ($archivo instanceof UploadedFile) {
+                ArchivoSeguro::validar(
+                    $archivo,
+                    ['pdf', 'jpg', 'jpeg', 'png', 'json'],
+                    ArchivoSeguro::LIMITE_DOCUMENTOS_KB,
+                    'adjuntos'
+                );
+            }
+        }
+
         return DB::transaction(function () use ($equipo, $proponente, $tipo, $motivoLimpio, $fallaId, $documentosAdjuntos) {
             $propuesta = BajaReemplazo::create([
                 'equipo_id' => $equipo->id,
@@ -66,7 +78,7 @@ class BajaReemplazoService
                     Documento::create([
                         'tipo' => $tipoDoc,
                         'ruta' => $ruta,
-                        'nombre_original' => $archivo->getClientOriginalName(),
+                        'nombre_original' => ArchivoSeguro::nombreSeguro($archivo->getClientOriginalName()),
                         'hash_sha256' => hash_file('sha256', $archivo->getRealPath() ?: $archivo->path()),
                         'documentable_type' => BajaReemplazo::class,
                         'documentable_id' => $propuesta->id,

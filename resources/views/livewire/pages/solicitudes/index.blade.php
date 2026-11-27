@@ -9,6 +9,7 @@ use App\Models\UnidadMedida;
 use App\Services\FallaService;
 use App\Services\FormatoHelper;
 use App\Services\PrestamoService;
+use App\Support\CarreraScope;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
@@ -457,9 +458,11 @@ new #[Layout('layouts.app')] class extends Component
 
     public function solicitudes()
     {
-        $query = SolicitudMaterial::with(['detalles.insumo', 'detalles.equipo', 'entregas.devoluciones'])
-            ->where('solicitante_id', Auth::id())
-            ->orderByDesc('id');
+        $query = CarreraScope::filtrarSolicitudes(
+            SolicitudMaterial::with(['detalles.insumo', 'detalles.equipo', 'entregas.devoluciones'])
+                ->orderByDesc('id'),
+            Auth::user()
+        );
 
         if ($this->filtroEstadoSolicitud !== 'todos') {
             $query->where('estado', $this->filtroEstadoSolicitud);
@@ -470,10 +473,11 @@ new #[Layout('layouts.app')] class extends Component
 
     public function misIncidencias()
     {
-        return \App\Models\Falla::with(['equipo', 'insumo', 'ubicacion', 'documentos'])
-            ->where('reportada_por', Auth::id())
-            ->latest('fecha_reporte')
-            ->get();
+        return CarreraScope::filtrarFallas(
+            \App\Models\Falla::with(['equipo', 'insumo', 'ubicacion', 'documentos'])
+                ->latest('fecha_reporte'),
+            Auth::user()
+        )->get();
     }
 
     public function disponibilidad(PrestamoService $prestamoService)
