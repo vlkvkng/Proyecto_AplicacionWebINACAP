@@ -141,6 +141,10 @@ new #[Layout('layouts.app')] class extends Component
             ]);
         }
 
+        if (! $user->activo) {
+            $user->cerrarSesiones();
+        }
+
         // Si el usuario es Docente, sincronizar carreras y asignaturas
         if ($this->rol === 'docente') {
             $user->carreras()->sync($this->carrerasSeleccionadas);
@@ -163,6 +167,11 @@ new #[Layout('layouts.app')] class extends Component
         }
         $user->activo = ! $user->activo;
         $user->save();
+
+        if (! $user->activo) {
+            $user->cerrarSesiones();
+        }
+
         session()->flash('mensaje', "Estado del usuario '{$user->name}' actualizado correctamente.");
     }
 }; ?>

@@ -19,6 +19,6 @@ class CompraDocumentoController extends Controller
         $documento = $compra->documentos()->whereKey($documento->id)->firstOrFail();
         abort_unless(Storage::disk('local')->exists($documento->ruta), 404);
 
-        return Storage::disk('local')->response($documento->ruta, $documento->nombre_original);
+        return Storage::disk('local')->response($documento->ruta, $documento->nombreDescarga());
     }
 }

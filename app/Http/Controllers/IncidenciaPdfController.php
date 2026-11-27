@@ -21,6 +21,6 @@ class IncidenciaPdfController extends Controller
         $ruta = $documento?->ruta ?? "incidencias/Reporte_Incidencia_{$falla->id}.pdf";
         abort_unless(Storage::disk('local')->exists($ruta), 404);
 
-        return Storage::disk('local')->response($ruta, $documento?->nombre_original);
+        return Storage::disk('local')->response($ruta, $documento?->nombreDescarga() ?? "Reporte_Incidencia_{$falla->id}.pdf");
     }
 }

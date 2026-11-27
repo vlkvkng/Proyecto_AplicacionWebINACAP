@@ -83,6 +83,14 @@ A continuación se detalla la configuración requerida para el archivo de entorn
 | `MAIL_FROM_ADDRESS`| `panol.temuco@inacap.cl` | Dirección de remitente institucional autorizada. |
 | `PG_DUMP_PATH` | *(Opcional)* `/usr/bin/pg_dump` | Ruta absoluta personalizada al binario `pg_dump` si no se encuentra en el PATH. |
 | `PG_RESTORE_PATH`| *(Opcional)* `/usr/bin/pg_restore` | Ruta absoluta personalizada al binario `pg_restore`. |
+| `SESSION_SECURE_COOKIE` | `true` | Cookie de sesión solo por HTTPS; en producción se activa aunque la variable no exista. |
+| `APP_FORCE_HTTPS` | `true` | Redirecciona automáticamente las peticiones HTTP a HTTPS. |
+| `APP_TRUSTED_HOSTS` | `panol.temuco.inacap.cl` | Lista de hosts aceptados por Laravel para evitar envenenamiento del header `Host`. |
+| `TRUSTED_PROXIES` | `10.0.0.1` | IP o CIDR del reverse proxy que envía `X-Forwarded-Proto`; déjelo vacío si no aplica. |
+| `MAIL_SCHEME` | `tls` | Variable que consume la configuración real de correo; `MAIL_ENCRYPTION` se mantiene solo por compatibilidad. |
+| `LOG_LEVEL` | `info` | Nivel mínimo recomendado en producción para reducir ruido sin perder auditoría. |
+
+> **Verificación de correo:** el sistema conserva el flujo de verificación de Laravel, pero no lo exige para admin/pañol/docente porque las cuentas son creadas manualmente por un administrador y no existe registro público. Si se habilita, agregue `MustVerifyEmail` al modelo `User` y el middleware `verified` a los grupos autenticados en `routes/web.php`.
 
 ---
 
@@ -104,8 +112,8 @@ chmod -R 775 storage bootstrap/cache
 composer install --no-dev --optimize-autoloader --no-interaction
 
 # 4. Crear y configurar variables de entorno
-cp .env.example .env
-nano .env  # Ajustar credenciales de PostgreSQL, SMTP y APP_URL
+cp .env.production.example .env
+nano .env  # Ajustar credenciales de PostgreSQL, SMTP, APP_URL, APP_TRUSTED_HOSTS y TRUSTED_PROXIES
 php artisan key:generate --force
 
 # 5. Ejecutar migraciones de base de datos PostgreSQL (24 tablas normalizadas)
@@ -118,8 +126,9 @@ php artisan db:seed --force
 npm ci
 npm run build
 
-# 8. Vincular almacenamiento público para imágenes de equipos y mantenimientos
+# 8. Vincular almacenamiento público solo para fotografías de equipos
 php artisan storage:link
+php artisan panol:privatizar-documentos
 
 # 9. Compilar cachés de alto rendimiento del framework Laravel
 php artisan config:cache

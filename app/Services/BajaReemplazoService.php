@@ -60,7 +60,7 @@ class BajaReemplazoService
             // Almacenar documentos respaldatorios (informes técnicos / cotizaciones de reposición)
             foreach ($documentosAdjuntos as $archivo) {
                 if ($archivo instanceof UploadedFile) {
-                    $ruta = $archivo->store('bajas/documentos', 'public');
+                    $ruta = $archivo->store('bajas/documentos', 'local');
                     $tipoDoc = str_contains(strtolower($archivo->getClientOriginalName()), 'cotiz') ? 'cotizacion' : 'informe_tecnico';
 
                     Documento::create([

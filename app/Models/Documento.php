@@ -31,22 +31,53 @@ class Documento extends Model
         ];
     }
 
-    // Incidencias y respaldos de compras requieren acceso autorizado.
+    private const RUTAS_PRIVADAS = [
+        'incidencias/',
+        'documentos/compras/',
+        'bajas/documentos/',
+        'mantenimientos/informes/',
+        'cotizaciones/',
+    ];
+
+    public function esPrivado(): bool
+    {
+        foreach (self::RUTAS_PRIVADAS as $prefijo) {
+            if (str_starts_with((string) $this->ruta, $prefijo)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function disco(): string
     {
-        return str_starts_with($this->ruta, 'incidencias/') || str_starts_with($this->ruta, 'documentos/compras/') ? 'local' : 'public';
+        return $this->esPrivado() ? 'local' : 'public';
+    }
+
+    public function nombreDescarga(): string
+    {
+        $nombre = str_replace(['\\', '/'], '', (string) ($this->nombre_original ?? 'documento'));
+        $nombre = trim((string) preg_replace('/[^\p{L}\p{N}._ -]+/u', '_', $nombre));
+        $nombre = ltrim($nombre, '. ');
+
+        return $nombre !== '' ? $nombre : 'documento';
     }
 
     public function url(): string
     {
-        if ($this->documentable_type === Compra::class && str_starts_with($this->ruta, 'documentos/compras/')) {
+        if (! $this->esPrivado()) {
+            return asset('storage/'.$this->ruta);
+        }
+
+        if ($this->documentable_type === Compra::class && str_starts_with((string) $this->ruta, 'documentos/compras/')) {
             return route('admin.compras.documento', ['compra' => $this->documentable_id, 'documento' => $this->id]);
         }
-        if ($this->documentable_type === Falla::class && str_starts_with($this->ruta, 'incidencias/')) {
+        if ($this->documentable_type === Falla::class && str_starts_with((string) $this->ruta, 'incidencias/')) {
             return route('incidencias.pdf', $this->documentable_id);
         }
 
-        return asset('storage/'.$this->ruta);
+        return route('documentos.show', $this);
     }
 
     public function documentable(): MorphTo

@@ -160,7 +160,7 @@ class MantenimientoService
 
             // Si se adjunta un informe técnico, se respalda en documentos
             if ($informe instanceof UploadedFile) {
-                $rutaInforme = $informe->store('mantenimientos/informes', 'public');
+                $rutaInforme = $informe->store('mantenimientos/informes', 'local');
 
                 Documento::create([
                     'tipo' => 'informe_tecnico',

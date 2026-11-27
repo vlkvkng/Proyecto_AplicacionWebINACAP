@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\CompraDocumentoController;
 use App\Http\Controllers\CsvController;
+use App\Http\Controllers\DocumentoController;
 use App\Http\Controllers\IncidenciaPdfController;
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Route;
@@ -77,5 +78,9 @@ Route::middleware(['auth', 'role:docente,encargado_panol,administrador'])->prefi
 Route::get('/incidencias/{falla}/pdf', IncidenciaPdfController::class)
     ->middleware(['auth'])
     ->name('incidencias.pdf');
+
+Route::get('/documentos/{documento}', DocumentoController::class)
+    ->middleware(['auth'])
+    ->name('documentos.show');
 
 require __DIR__.'/auth.php';
