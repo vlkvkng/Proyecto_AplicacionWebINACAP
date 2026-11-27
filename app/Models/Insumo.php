@@ -30,7 +30,7 @@ class Insumo extends Model
             'es_retornable' => 'boolean',
             'stock_actual' => 'decimal:2',
             'stock_minimo' => 'decimal:2',
-            'stock_minimo_clases' => 'integer',
+            'stock_minimo_clases' => 'decimal:2',
         ];
     }
 

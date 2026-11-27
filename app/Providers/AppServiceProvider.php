@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\AreaProveedor;
 use App\Models\BajaReemplazo;
 use App\Models\Compra;
 use App\Models\Cotizacion;
@@ -10,10 +11,15 @@ use App\Models\Equipo;
 use App\Models\Falla;
 use App\Models\Insumo;
 use App\Models\Mantenimiento;
+use App\Models\Marca;
+use App\Models\ModeloEquipo;
 use App\Models\Proveedor;
 use App\Models\SolicitudMaterial;
+use App\Models\UnidadMedida;
 use App\Models\User;
+use App\Policies\AreaProveedorPolicy;
 use App\Policies\BajaPolicy;
+use App\Policies\CatalogoPolicy;
 use App\Policies\CompraPolicy;
 use App\Policies\CotizacionPolicy;
 use App\Policies\EntregaPolicy;
@@ -53,5 +59,9 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Mantenimiento::class, MantenimientoPolicy::class);
         Gate::policy(Falla::class, FallaPolicy::class);
         Gate::policy(User::class, UserPolicy::class);
+        Gate::policy(AreaProveedor::class, AreaProveedorPolicy::class);
+        Gate::policy(Marca::class, CatalogoPolicy::class);
+        Gate::policy(ModeloEquipo::class, CatalogoPolicy::class);
+        Gate::policy(UnidadMedida::class, CatalogoPolicy::class);
     }
 }
