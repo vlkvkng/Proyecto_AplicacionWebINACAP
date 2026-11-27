@@ -21,4 +21,9 @@ class CatalogoPolicy
     {
         return $user->activo && $user->isAdmin();
     }
+
+    public function delete(User $user, Model $registro): bool
+    {
+        return $user->activo && $user->isAdmin();
+    }
 }

@@ -149,6 +149,12 @@ new #[Layout('layouts.app')] class extends Component {
         $service->alternarActivo($this->tipo, $id);
         session()->flash('mensaje', 'Estado actualizado; los registros históricos se conservan.');
     }
+
+    public function eliminar(int $id, CatalogoService $service): void
+    {
+        $service->eliminar($this->tipo, $id);
+        session()->flash('mensaje', 'Registro eliminado correctamente.');
+    }
 }; ?>
 
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
@@ -247,6 +253,9 @@ new #[Layout('layouts.app')] class extends Component {
                                     <div class="flex flex-col items-end gap-2">
                                         <button type="button" wire:click="editar({{ $registro->id }})" class="text-red-700 underline">Editar</button>
                                         <button type="button" wire:click="alternarActivo({{ $registro->id }})" class="text-slate-600 underline">{{ $registro->activo ? 'Desactivar' : 'Activar' }}</button>
+                                        @can('delete', $registro)
+                                            <button type="button" wire:confirm="¿Eliminar definitivamente este registro?" wire:click="eliminar({{ $registro->id }})" class="text-red-700 underline">Eliminar</button>
+                                        @endcan
                                     </div>
                                 </td>
                             @endcan

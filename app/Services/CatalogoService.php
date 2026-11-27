@@ -93,6 +93,64 @@ class CatalogoService
         $registro->update(['activo' => ! $registro->activo]);
     }
 
+    public function eliminar(string $tipo, int $id): void
+    {
+        $clase = $this->clase($tipo);
+
+        DB::transaction(function () use ($tipo, $clase, $id): void {
+            $registro = $clase::whereKey($id)->lockForUpdate()->firstOrFail();
+            Gate::authorize('delete', $registro);
+
+            $motivo = $this->motivoBloqueo($tipo, $registro);
+            if ($motivo !== null) {
+                throw ValidationException::withMessages(['registro' => $motivo]);
+            }
+
+            $registro->delete();
+        });
+    }
+
+    protected function motivoBloqueo(string $tipo, Model $registro): ?string
+    {
+        if ($tipo === 'areas') {
+            return $registro->proveedores()->exists()
+                ? 'No se puede eliminar el área porque ya tiene proveedores asociados.'
+                : null;
+        }
+
+        if ($tipo === 'unidades') {
+            return Insumo::whereRaw('LOWER(TRIM(unidad)) = ?', [$registro->clave])->exists()
+                ? 'No se puede eliminar la unidad porque ya está en uso en el inventario.'
+                : null;
+        }
+
+        if ($tipo === 'marcas') {
+            $enModelos = ModeloEquipo::where('marca_id', $registro->id)->exists();
+            $enEquipos = Equipo::whereRaw('LOWER(TRIM(marca)) = ?', [$registro->clave])->exists();
+
+            return $enModelos || $enEquipos
+                ? 'No se puede eliminar la marca porque ya tiene modelos o equipos asociados.'
+                : null;
+        }
+
+        if ($tipo === 'modelos') {
+            $enCompras = DB::table('compra_detalles')->where('modelo_equipo_id', $registro->id)->exists();
+            $claveMarca = mb_strtolower((string) ($registro->marca?->clave ?? ''));
+            $enEquipos = false;
+            if ($claveMarca !== '') {
+                $enEquipos = Equipo::whereRaw('LOWER(TRIM(marca)) = ?', [$claveMarca])
+                    ->whereRaw('LOWER(TRIM(modelo)) = ?', [$registro->clave])
+                    ->exists();
+            }
+
+            return $enCompras || $enEquipos
+                ? 'No se puede eliminar el modelo porque ya tiene compras o equipos asociados.'
+                : null;
+        }
+
+        return null;
+    }
+
     public function asegurarModelo(string $marca, string $modelo, ?int $categoriaId = null, ?int $subcategoriaId = null): ModeloEquipo
     {
         $registroMarca = Marca::firstOrCreate(['clave' => mb_strtolower(trim($marca))], ['nombre' => trim($marca)]);

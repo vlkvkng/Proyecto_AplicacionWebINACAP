@@ -744,6 +744,29 @@ class CatalogosYReservasTest extends TestCase
         $this->assertDatabaseMissing('proveedores', ['correo' => 'nueva@example.com']);
     }
 
+    public function test_administrador_puede_eliminar_catalogos_sin_usos_y_los_protege_si_ya_estan_en_uso(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin);
+        $service = app(CatalogoService::class);
+
+        $marca = Marca::create(['nombre' => 'Marca Temporal', 'clave' => 'marca temporal']);
+        $this->assertTrue(Gate::forUser($admin)->allows('delete', $marca));
+        $service->eliminar('marcas', $marca->id);
+        $this->assertDatabaseMissing('marcas', ['id' => $marca->id]);
+
+        $marcaEnUso = Marca::create(['nombre' => 'Marca En Uso', 'clave' => 'marca en uso']);
+        ModeloEquipo::create(['marca_id' => $marcaEnUso->id, 'nombre' => 'Modelo Asociado', 'clave' => 'modelo asociado']);
+
+        try {
+            $service->eliminar('marcas', $marcaEnUso->id);
+            $this->fail('No se puede eliminar una marca con modelos asociados.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('registro', $e->errors());
+        }
+        $this->assertDatabaseHas('marcas', ['id' => $marcaEnUso->id]);
+    }
+
     public function test_proveedor_rechaza_rut_fuera_de_rango_y_telefono_no_muestra_prefijo_en_formulario(): void
     {
         $service = app(ProveedorService::class);
