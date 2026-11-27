@@ -100,6 +100,7 @@ new #[Layout('layouts.app')] class extends Component
                         @endforeach
                     </div>
 
+                    <x-intercambio-botones modulo="metricas" :filtros="['periodo' => $periodo, 'tab' => $tabActiva]" />
                     <a
                         href="{{ route('dashboard') }}"
                         wire:navigate

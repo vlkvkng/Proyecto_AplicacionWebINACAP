@@ -612,6 +612,7 @@ new #[Layout('layouts.app')] class extends Component
                 <p class="text-sm text-gray-500 mt-1">Gestión de activos agrupados por categorías especializadas, ciclo de vida institucional y hoja de vida técnica.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+                <x-intercambio-botones modulo="equipos" :filtros="['q' => $buscar, 'categoria_id' => $filtroCategoriaId, 'subcategoria_id' => $filtroSubcategoriaId, 'estado' => $filtroEstado, 'ubicacion_id' => $filtroUbicacionId]" />
                 @if(Auth::user()->rol !== 'docente')
                     <button wire:click="abrirModalCrear" class="inline-flex items-center px-4 py-2 bg-red-700 hover:bg-red-800 text-white font-medium text-sm rounded-md shadow-sm transition">
                         <svg class="w-5 h-5 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>

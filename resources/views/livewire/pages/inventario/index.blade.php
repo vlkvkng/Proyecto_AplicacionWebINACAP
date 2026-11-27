@@ -233,6 +233,7 @@ new #[Layout('layouts.app')] class extends Component
                 <p class="text-sm text-gray-500 mt-1">Control de existencias, ubicaciones físicas y alertas de stock crítico.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+            <x-intercambio-botones modulo="insumos" :filtros="['q' => $buscar, 'ubicacion_id' => $filtroUbicacionId, 'solo_criticos' => (int) $soloCriticos]" />
             @if(Auth::user()->rol !== 'docente')
                 <button wire:click="abrirModalCrear" class="inline-flex items-center px-4 py-2 bg-red-700 hover:bg-red-800 text-white font-medium text-sm rounded-md shadow-sm transition">
                     <svg class="w-5 h-5 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>

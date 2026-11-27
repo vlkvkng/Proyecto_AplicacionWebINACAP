@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\CsvController;
 use App\Http\Controllers\IncidenciaPdfController;
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Route;
@@ -53,6 +54,12 @@ Route::middleware(['auth', 'role:encargado_panol,administrador'])->prefix('panol
     Volt::route('/mantenimientos', 'pages.mantenimientos.index')->name('mantenimientos');
     Volt::route('/bajas', 'pages.bajas.index')->name('bajas');
     Volt::route('/etiquetas', 'pages.etiquetas.index')->name('etiquetas');
+});
+
+Route::middleware(['auth', 'role:encargado_panol,administrador'])->prefix('datos')->name('datos.')->group(function () {
+    Route::get('/{modulo}/exportar', [CsvController::class, 'exportar'])->name('exportar');
+    Route::get('/{modulo}/plantilla', [CsvController::class, 'plantilla'])->name('plantilla');
+    Volt::route('/{modulo}', 'pages.intercambio.index')->name('index');
 });
 
 // Módulo Docente: Docente, Pañolero y Administrador

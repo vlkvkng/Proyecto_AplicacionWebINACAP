@@ -730,6 +730,7 @@ new #[Layout('layouts.app')] class extends Component
         </div>
 
         <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <x-intercambio-botones :modulo="$pestanaActiva === 'historial' ? 'historial_prestamos' : 'prestamos_vigentes'" :filtros="['q' => $busquedaRapida, 'vencidos' => (int) ($pestanaActiva === 'vencidas')]" :etiqueta="$pestanaActiva === 'historial' ? 'Exportar historial CSV' : 'Exportar préstamos CSV'" />
             <!-- Escáner Rápido de Código de Barras (Hardware 1D / Teclado) -->
             <div class="w-full sm:w-72 bg-white p-1.5 rounded-xl border border-slate-200 shadow-2xs">
                 <form wire:submit.prevent="escanearCodigo" class="flex gap-1.5">

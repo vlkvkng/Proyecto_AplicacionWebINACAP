@@ -96,6 +96,7 @@ new #[Layout('layouts.app')] class extends Component {
             <p class="text-sm text-slate-500 mt-1">Marcas, modelos y unidades compartidos. Las reservas se configuran desde la ficha del producto.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+        <x-intercambio-botones :modulo="$tipo" :filtros="['q' => $buscar]" />
         @can('create', app(CatalogoService::class)->clase($tipo))
             <button type="button" wire:click="nuevo" class="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2 bg-red-700 hover:bg-red-800 text-white font-medium text-sm rounded-md shadow-sm transition">
                 <svg class="w-5 h-5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>

@@ -213,6 +213,7 @@ new #[Layout('layouts.app')] class extends Component
                     <p class="text-sm text-gray-500">Contactos comerciales, rubros y especialidad por carrera académica.</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
+                <x-intercambio-botones modulo="proveedores" :filtros="['q' => $buscar, 'tipo' => $filtroTipo, 'carrera_id' => $filtroCarreraId, 'area_id' => $filtroAreaId, 'solo_activos' => (int) $soloActivos]" />
                 <button
                     wire:click="abrirModalCrear"
                     class="px-4 py-2 bg-red-700 hover:bg-red-800 text-white font-medium text-sm rounded-md shadow focus:outline-none transition"

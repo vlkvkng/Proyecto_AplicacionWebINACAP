@@ -99,7 +99,7 @@ new class extends Component
 
                         <!-- Desplegable: Activos -->
                         @php
-                            $isActivosActive = request()->routeIs('panol.equipos', 'panol.inventario', 'panol.mantenimientos', 'panol.bajas', 'panol.catalogos');
+                            $isActivosActive = request()->routeIs('panol.equipos', 'panol.inventario', 'panol.mantenimientos', 'panol.bajas', 'panol.catalogos', 'datos.*');
                         @endphp
                         <div class="relative inline-flex items-center h-16" x-data="{ openActivos: false }" @click.outside="openActivos = false" @close.stop="openActivos = false">
                             <button 
@@ -148,6 +148,11 @@ new class extends Component
                                         <rect x="14" y="14" width="7" height="7" rx="1"/>
                                     </svg>
                                     <div class="leading-tight">Catálogos</div>
+                                </a>
+
+                                <a href="{{ route('datos.index', ['modulo' => 'equipos']) }}" class="flex items-center gap-2.5 px-3 py-2 text-xs rounded-lg transition {{ request()->routeIs('datos.*') ? 'bg-red-50 text-red-700 font-semibold' : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900 font-medium' }}" wire:navigate>
+                                    <svg class="w-4 h-4 shrink-0" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 3v12m0 0l-4-4m4 4l4-4M17 21V9m0 0l-4 4m4-4l4 4"/></svg>
+                                    <span>Importar y exportar</span>
                                 </a>
 
                                 <a href="{{ route('panol.mantenimientos') }}" class="flex items-center gap-2.5 px-3 py-2 text-xs rounded-lg transition {{ request()->routeIs('panol.mantenimientos') ? 'bg-red-50 text-red-700 font-semibold' : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900 font-medium' }}" wire:navigate>
@@ -418,6 +423,7 @@ new class extends Component
                         <span>Catálogos</span>
                     </span>
                 </x-responsive-nav-link>
+                <x-responsive-nav-link :href="route('datos.index', ['modulo' => 'equipos'])" :active="request()->routeIs('datos.*')" wire:navigate>Importar y exportar</x-responsive-nav-link>
                 <x-responsive-nav-link :href="route('panol.mantenimientos')" :active="request()->routeIs('panol.mantenimientos')" wire:navigate>
                     Mantenimientos
                 </x-responsive-nav-link>

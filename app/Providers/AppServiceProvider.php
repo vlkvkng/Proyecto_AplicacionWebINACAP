@@ -26,6 +26,7 @@ use App\Policies\EntregaPolicy;
 use App\Policies\EquipoPolicy;
 use App\Policies\FallaPolicy;
 use App\Policies\InsumoPolicy;
+use App\Policies\IntercambioDatosPolicy;
 use App\Policies\MantenimientoPolicy;
 use App\Policies\ProveedorPolicy;
 use App\Policies\SolicitudMaterialPolicy;
@@ -63,5 +64,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Marca::class, CatalogoPolicy::class);
         Gate::policy(ModeloEquipo::class, CatalogoPolicy::class);
         Gate::policy(UnidadMedida::class, CatalogoPolicy::class);
+        Gate::define('datos.exportar', [IntercambioDatosPolicy::class, 'exportar']);
+        Gate::define('datos.importar', [IntercambioDatosPolicy::class, 'importar']);
     }
 }
