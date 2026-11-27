@@ -52,6 +52,9 @@ Copy-Item .env.docker.example .env
 > **¿Tienes PostgreSQL ya instalado en tu máquina física en el puerto 5432?**
 > Abre tu archivo `.env` y cambia `FORWARD_DB_PORT=5432` por `FORWARD_DB_PORT=5433` (o cualquier puerto libre). La comunicación interna entre Laravel y el contenedor de PostgreSQL (`DB_HOST=db`, `DB_PORT=5432`) no se verá afectada.
 
+> [!NOTE]
+> Los contenedores `app` y `queue_worker` ejecutan como usuario no root (`WWWUSER`/`WWWGROUP`, por defecto `1000`). Si los archivos del repositorio no son propiedad de ese UID/GID, ajusta esas variables en `.env` antes de construir la imagen.
+
 ---
 
 ### Paso 3: Instalar Dependencias de PHP (sin tener Composer local)
@@ -112,8 +115,8 @@ Una vez completados los pasos anteriores, abre tu navegador web:
 | Servicio | URL | Descripción |
 | :--- | :--- | :--- |
 | **Sistema Pañol INACAP** | [http://localhost:8000](http://localhost:8000) | Plataforma web completa (módulos de inventario, pañol, compras y reportes). |
-| **Buzón de Correos (Mailpit)** | [http://localhost:8025](http://localhost:8025) | Interfaz web para visualizar correos de cotizaciones y notificaciones en tiempo real. |
-| **Base de Datos PostgreSQL** | `localhost:5432`<br>*(o puerto en `FORWARD_DB_PORT`)* | Usuario: `postgres` \| Password: `secret` \| BD: `panol_inacap` |
+| **Buzón de Correos (Mailpit)** | [http://localhost:8025](http://localhost:8025) | Interfaz web para visualizar correos de cotizaciones y notificaciones en tiempo real. Publicado solo en `127.0.0.1`. |
+| **Base de Datos PostgreSQL** | `127.0.0.1:5432`<br>*(o puerto en `FORWARD_DB_PORT`)* | Publicado solo en loopback. Usuario: `postgres` \| Password: `secret` \| BD: `panol_inacap` |
 
 ### Credenciales de Acceso Demo (Generadas por Seeders):
 - **Administrador / Jefe de Pañol:**
@@ -188,8 +191,9 @@ docker compose down -v
 2. **Permisos en directorios de almacenamiento (`storage` o `bootstrap/cache`):**
    - El script de entrada `docker/entrypoint.sh` ajusta automáticamente los permisos al iniciar el contenedor. Si necesitas forzar permisos manualmente:
      ```bash
-     docker compose exec app chmod -R 777 storage bootstrap/cache
-     ```
+      docker compose exec app chmod -R 775 storage bootstrap/cache
+      ```
+
 
 3. **La base de datos tarda en iniciar en la primera ejecución:**
    - PostgreSQL Alpine inicializa los archivos de datos en el primer arranque. El healthcheck configurado en `docker-compose.yml` previene que la aplicación intente conectarse antes de que PostgreSQL acepte conexiones. Si una migración falla por tiempo de espera inicial, espera 5 segundos y vuelve a correr `docker compose exec app php artisan migrate --seed`.

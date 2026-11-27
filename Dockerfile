@@ -1,5 +1,8 @@
 FROM php:8.3-cli
 
+ARG WWWUSER=1000
+ARG WWWGROUP=1000
+
 # Directorio de trabajo
 WORKDIR /var/www/html
 
@@ -45,6 +48,12 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN tr -d '\r' < /usr/local/bin/entrypoint.sh > /usr/local/bin/entrypoint_clean.sh \
     && mv /usr/local/bin/entrypoint_clean.sh /usr/local/bin/entrypoint.sh \
     && chmod +x /usr/local/bin/entrypoint.sh
+
+RUN (groupmod -g ${WWWGROUP} www-data 2>/dev/null || true) \
+    && (usermod -u ${WWWUSER} -g www-data www-data 2>/dev/null || true) \
+    && chown -R www-data:www-data /var/www/html
+
+USER www-data
 
 # Puerto de exposición del servidor Laravel
 EXPOSE 8000
