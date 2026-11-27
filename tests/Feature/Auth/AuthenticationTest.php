@@ -17,7 +17,9 @@ class AuthenticationTest extends TestCase
 
         $response
             ->assertOk()
-            ->assertSeeVolt('pages.auth.login');
+            ->assertSeeVolt('pages.auth.login')
+            ->assertSee('Mostrar contraseña')
+            ->assertSee('x-bind:type', false);
     }
 
     public function test_users_can_authenticate_using_the_login_screen(): void
