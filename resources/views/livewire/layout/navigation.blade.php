@@ -99,7 +99,7 @@ new class extends Component
 
                         <!-- Desplegable: Activos -->
                         @php
-                            $isActivosActive = request()->routeIs('panol.equipos', 'panol.inventario', 'panol.mantenimientos', 'panol.bajas');
+                            $isActivosActive = request()->routeIs('panol.equipos', 'panol.inventario', 'panol.mantenimientos', 'panol.bajas', 'panol.catalogos');
                         @endphp
                         <div class="relative inline-flex items-center h-16" x-data="{ openActivos: false }" @click.outside="openActivos = false" @close.stop="openActivos = false">
                             <button 
@@ -138,6 +138,16 @@ new class extends Component
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
                                     </svg>
                                     <div class="leading-tight">Insumos</div>
+                                </a>
+
+                                <a href="{{ route('panol.catalogos') }}" class="flex items-center gap-2.5 px-3 py-2 text-xs rounded-lg transition {{ request()->routeIs('panol.catalogos') ? 'bg-red-50 text-red-700 font-semibold' : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900 font-medium' }}" wire:navigate>
+                                    <svg class="w-4 h-4 {{ request()->routeIs('panol.catalogos') ? 'text-red-700' : 'text-slate-400' }} shrink-0" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <rect x="3" y="3" width="7" height="7" rx="1"/>
+                                        <rect x="14" y="3" width="7" height="7" rx="1"/>
+                                        <rect x="3" y="14" width="7" height="7" rx="1"/>
+                                        <rect x="14" y="14" width="7" height="7" rx="1"/>
+                                    </svg>
+                                    <div class="leading-tight">Catálogos</div>
                                 </a>
 
                                 <a href="{{ route('panol.mantenimientos') }}" class="flex items-center gap-2.5 px-3 py-2 text-xs rounded-lg transition {{ request()->routeIs('panol.mantenimientos') ? 'bg-red-50 text-red-700 font-semibold' : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900 font-medium' }}" wire:navigate>
@@ -396,6 +406,17 @@ new class extends Component
                 </x-responsive-nav-link>
                 <x-responsive-nav-link :href="route('panol.inventario')" :active="request()->routeIs('panol.inventario')" wire:navigate>
                     Insumos
+                </x-responsive-nav-link>
+                <x-responsive-nav-link :href="route('panol.catalogos')" :active="request()->routeIs('panol.catalogos')" wire:navigate>
+                    <span class="inline-flex items-center gap-2.5">
+                        <svg class="w-4 h-4 shrink-0" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <rect x="3" y="3" width="7" height="7" rx="1"/>
+                            <rect x="14" y="3" width="7" height="7" rx="1"/>
+                            <rect x="3" y="14" width="7" height="7" rx="1"/>
+                            <rect x="14" y="14" width="7" height="7" rx="1"/>
+                        </svg>
+                        <span>Catálogos</span>
+                    </span>
                 </x-responsive-nav-link>
                 <x-responsive-nav-link :href="route('panol.mantenimientos')" :active="request()->routeIs('panol.mantenimientos')" wire:navigate>
                     Mantenimientos

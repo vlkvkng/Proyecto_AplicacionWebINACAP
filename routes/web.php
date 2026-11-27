@@ -49,6 +49,7 @@ Route::middleware(['auth', 'role:encargado_panol,administrador'])->prefix('panol
     Volt::route('/devoluciones', 'pages.devoluciones.index')->name('devoluciones');
     Volt::route('/equipos', 'pages.equipos.index')->name('equipos');
     Volt::route('/inventario', 'pages.inventario.index')->name('inventario');
+    Volt::route('/catalogos', 'pages.catalogos.index')->name('catalogos');
     Volt::route('/mantenimientos', 'pages.mantenimientos.index')->name('mantenimientos');
     Volt::route('/bajas', 'pages.bajas.index')->name('bajas');
     Volt::route('/etiquetas', 'pages.etiquetas.index')->name('etiquetas');
