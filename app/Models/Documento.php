@@ -31,14 +31,17 @@ class Documento extends Model
         ];
     }
 
-    // Los PDF de incidencias son privados; el resto sigue en el disco público.
+    // Incidencias y respaldos de compras requieren acceso autorizado.
     public function disco(): string
     {
-        return str_starts_with($this->ruta, 'incidencias/') ? 'local' : 'public';
+        return str_starts_with($this->ruta, 'incidencias/') || str_starts_with($this->ruta, 'documentos/compras/') ? 'local' : 'public';
     }
 
     public function url(): string
     {
+        if ($this->documentable_type === Compra::class && str_starts_with($this->ruta, 'documentos/compras/')) {
+            return route('admin.compras.documento', ['compra' => $this->documentable_id, 'documento' => $this->id]);
+        }
         if ($this->documentable_type === Falla::class && str_starts_with($this->ruta, 'incidencias/')) {
             return route('incidencias.pdf', $this->documentable_id);
         }

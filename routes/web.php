@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\CompraDocumentoController;
 use App\Http\Controllers\CsvController;
 use App\Http\Controllers\IncidenciaPdfController;
 use Illuminate\Container\Container;
@@ -41,6 +42,7 @@ Route::middleware(['auth', 'role:administrador'])->prefix('admin')->name('admin.
     Volt::route('/proveedores', 'pages.proveedores.index')->name('proveedores');
     Volt::route('/cotizaciones', 'pages.cotizaciones.index')->name('cotizaciones');
     Volt::route('/compras', 'pages.compras.index')->name('compras');
+    Route::get('/compras/{compra}/documentos/{documento}', CompraDocumentoController::class)->name('compras.documento');
 });
 
 // Módulo Pañol: Encargado de Pañol y Administrador

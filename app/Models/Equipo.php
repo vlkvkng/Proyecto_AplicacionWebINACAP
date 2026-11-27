@@ -30,6 +30,8 @@ class Equipo extends Model
         'etiqueta_impresa',
         'etiqueta_impresa_en',
         'compra_id',
+        'compra_detalle_id',
+        'recepcion_compra_id',
         'fotografia',
         'fecha_adquisicion',
     ];

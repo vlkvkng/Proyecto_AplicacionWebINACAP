@@ -107,6 +107,8 @@ class PanoleroComprasIngresoFacturaTest extends TestCase
             ->set('pasoActual', 2)
             ->assertSee('Llenado Manual')
             ->assertSee('Carrera *')
+            ->assertSee('Total según documento')
+            ->assertDontSee('Descuento total (CLP)')
             ->assertSee('Importe Total:')
             ->assertSee('← Volver')
             ->assertSee('Confirmar')
@@ -117,6 +119,32 @@ class PanoleroComprasIngresoFacturaTest extends TestCase
             ->assertDontSee('Confirmar Ingreso al Inventario y Descontar Presupuesto')
             ->call('$set', 'pasoActual', 1)
             ->assertSee('Cargar Factura');
+    }
+
+    public function test_descuento_por_linea_recalcula_iva_y_actualiza_total_en_el_wizard(): void
+    {
+        $this->actingAs($this->admin);
+
+        Volt::test('pages.compras.index')
+            ->call('abrirModalIngreso')
+            ->set('pasoActual', 2)
+            ->set('items', [[
+                'insumo_id' => $this->insumo->id,
+                'tipo_item' => 'insumo',
+                'descripcion' => 'Conector RJ-45 Cat6 bolsa 50 unidades',
+                'cantidad' => 10,
+                'costo_unitario' => 1000,
+                'descuento_porcentaje' => 0,
+                'impuesto' => 0,
+            ]])
+            ->set('items.0.descuento_porcentaje', 10)
+            ->assertSet('items.0.impuesto', 1710.0)
+            ->assertSee('Precio unitario (CLP)')
+            ->assertDontSee('Precio unitario neto (CLP)')
+            ->assertSee('Desc. línea %')
+            ->assertSee('IVA línea:')
+            ->assertSee('recalculado al 19%')
+            ->assertSee('10.710');
     }
 
     public function test_confirmar_valida_campos_requeridos_en_paso_dos(): void

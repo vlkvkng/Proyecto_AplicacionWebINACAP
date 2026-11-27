@@ -2,18 +2,25 @@
 
 namespace App\Services;
 
+use App\Exceptions\DocumentoDuplicadoException;
 use App\Models\Carrera;
 use App\Models\Compra;
 use App\Models\CompraDetalle;
 use App\Models\Documento;
 use App\Models\Insumo;
-use App\Models\MovimientoInventario;
 use App\Models\Proveedor;
+use App\Models\RecepcionCompra;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class CompraService
 {
@@ -22,6 +29,49 @@ class CompraService
         protected OcrService $ocrService,
         protected InventarioService $inventarioService
     ) {}
+
+    /**
+     * Calcula subtotal bruto, descuento por línea, neto e IVA aplicable a una línea de compra.
+     *
+     * @param  array{cantidad?: float|int|string, costo_unitario?: float|int|string, impuesto?: float|int|string, descuento_porcentaje?: float|int|string}  $linea
+     * @return array{descuento_porcentaje: float, descuento_monto: float, subtotal_bruto: float, subtotal_neto: float, impuesto: float}
+     */
+    public static function calcularLinea(array $linea): array
+    {
+        $subtotalBruto = round((float) ($linea['cantidad'] ?? 0) * (float) ($linea['costo_unitario'] ?? 0), 2);
+        $descuentoPorcentaje = (float) ($linea['descuento_porcentaje'] ?? 0);
+        $descuentoMonto = round($subtotalBruto * $descuentoPorcentaje / 100, 2);
+        $subtotalNeto = round($subtotalBruto - $descuentoMonto, 2);
+        $impuesto = $descuentoPorcentaje > 0
+            ? (float) round($subtotalNeto * 0.19)
+            : (float) ($linea['impuesto'] ?? 0);
+
+        return [
+            'descuento_porcentaje' => $descuentoPorcentaje,
+            'descuento_monto' => $descuentoMonto,
+            'subtotal_bruto' => $subtotalBruto,
+            'subtotal_neto' => $subtotalNeto,
+            'impuesto' => $impuesto,
+        ];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $detalles
+     * @return array<int, array<string, mixed>>
+     */
+    protected function normalizarDescuentosLineas(array $detalles): array
+    {
+        foreach ($detalles as $indice => $linea) {
+            $porcentaje = $linea['descuento_porcentaje'] ?? 0;
+            if (! is_numeric($porcentaje) || (float) $porcentaje <= 0) {
+                continue;
+            }
+
+            $detalles[$indice]['impuesto'] = self::calcularLinea($linea)['impuesto'];
+        }
+
+        return $detalles;
+    }
 
     /**
      * Confirma una compra e ingresa sus ítems al inventario con descuento presupuestario atómico (CP-09, CP-15, PI-01, PI-04).
@@ -39,7 +89,8 @@ class CompraService
      *     descripcion: string,
      *     cantidad: float,
      *     costo_unitario: float,
-     *     impuesto?: float
+     *     impuesto?: float,
+     *     descuento_porcentaje?: float
      * }> $detalles
      */
     public function registrarCompraEIngreso(
@@ -48,6 +99,7 @@ class CompraService
         User $usuario,
         ?UploadedFile $archivoDocumento = null
     ): Compra {
+        $detalles = $this->normalizarDescuentosLineas($detalles);
         $this->validarDatosCompra($datosCompra, $detalles);
 
         $hashSha256 = null;
@@ -71,102 +123,145 @@ class CompraService
         /** @var Carrera $carrera */
         $carrera = Carrera::findOrFail($datosCompra['carrera_id']);
 
-        // Calcular monto total acumulado de las líneas
-        $montoTotal = 0.0;
-        foreach ($detalles as $linea) {
-            $subtotal = ($linea['cantidad'] * $linea['costo_unitario']) + ($linea['impuesto'] ?? 0.0);
-            $montoTotal += $subtotal;
+        $totalesLineas = array_map(fn ($linea) => self::calcularLinea($linea), $detalles);
+        $montoNetoLineas = array_sum(array_column($totalesLineas, 'subtotal_neto'));
+        $montoIva = array_sum(array_column($totalesLineas, 'impuesto'));
+        $descuento = 0;
+        $montoNeto = $montoNetoLineas;
+        $montoTotal = $montoNeto + $montoIva;
+        if ($montoNeto < 0 || $montoTotal <= 0) {
+            throw ValidationException::withMessages(['monto_total_documento' => 'El importe final de la compra debe ser positivo.']);
+        }
+        if (isset($datosCompra['monto_total_documento']) && abs((float) $datosCompra['monto_total_documento'] - $montoTotal) > 0.01) {
+            throw ValidationException::withMessages(['monto_total_documento' => 'El importe de las líneas, los descuentos por línea y el IVA no coincide con el total del documento.']);
         }
 
         // Ejecución transaccional atómica obligatoria (PI-01 y Regla GEMINI)
-        return DB::transaction(function () use ($datosCompra, $detalles, $usuario, $archivoDocumento, $hashSha256, $carrera, $montoTotal) {
-            // Paso 1: Descuento presupuestario atómico con bloqueo pesimista lockForUpdate() (CP-15, PI-04)
-            $anio = (int) date('Y', strtotime($datosCompra['fecha']));
-            $movimientoPresupuesto = $this->presupuestoService->descontarPresupuesto(
-                $carrera,
-                $montoTotal,
-                $usuario,
-                null,
-                $anio
-            );
+        $rutaAlmacenada = null;
+        try {
+            return DB::transaction(function () use ($datosCompra, $detalles, $totalesLineas, $usuario, $archivoDocumento, $hashSha256, $carrera, $montoTotal, $montoNeto, $montoIva, $descuento, &$rutaAlmacenada) {
+                // Paso 1: Descuento presupuestario atómico con bloqueo pesimista lockForUpdate() (CP-15, PI-04)
+                $anio = (int) date('Y', strtotime($datosCompra['fecha']));
+                $movimientoPresupuesto = $this->presupuestoService->descontarPresupuesto(
+                    $carrera,
+                    $montoTotal,
+                    $usuario,
+                    null,
+                    $anio
+                );
 
-            // Paso 2: Creación de la cabecera de Compra
-            /** @var Compra $compra */
-            $compra = Compra::create([
-                'adjudicacion_id' => $datosCompra['adjudicacion_id'] ?? null,
-                'proveedor_id' => $datosCompra['proveedor_id'],
-                'carrera_id' => $carrera->id,
-                'numero_documento' => trim($datosCompra['numero_documento']),
-                'fecha' => $datosCompra['fecha'],
-                'monto_total' => $montoTotal,
-                'estado' => 'ingresada_inventario',
-            ]);
-
-            // Vincular el movimiento presupuestario a la compra registrada
-            $movimientoPresupuesto->update(['compra_id' => $compra->id]);
-
-            // Paso 3: Guardar líneas de detalle y actualizar existencias en inventario (CP-09, PI-01)
-            foreach ($detalles as $linea) {
-                $insumoId = $linea['insumo_id'] ?? null;
-                $cantidad = (float) $linea['cantidad'];
-                $costoUnitario = (float) $linea['costo_unitario'];
-                $impuesto = (float) ($linea['impuesto'] ?? 0.0);
-
-                CompraDetalle::create([
-                    'compra_id' => $compra->id,
-                    'insumo_id' => $insumoId,
-                    'descripcion' => trim($linea['descripcion']),
-                    'cantidad' => $cantidad,
-                    'costo_unitario' => $costoUnitario,
-                    'impuesto' => $impuesto,
+                // Paso 2: Creación de la cabecera de Compra
+                /** @var Compra $compra */
+                $compra = Compra::create([
+                    'adjudicacion_id' => $datosCompra['adjudicacion_id'] ?? null,
+                    'proveedor_id' => $datosCompra['proveedor_id'],
+                    'carrera_id' => $carrera->id,
+                    'numero_documento' => trim($datosCompra['numero_documento']),
+                    'fecha' => $datosCompra['fecha'],
+                    'monto_total' => $montoTotal,
+                    'monto_neto' => $montoNeto, 'monto_iva' => $montoIva, 'descuento' => $descuento,
+                    'estado' => 'pendiente_recepcion',
                 ]);
 
-                // Si la línea está asociada a un insumo existente en catálogo, actualizar stock con bloqueo pesimista
-                if ($insumoId) {
-                    /** @var Insumo $insumoBloqueado */
-                    $insumoBloqueado = Insumo::where('id', $insumoId)->lockForUpdate()->firstOrFail();
-                    $insumoBloqueado->stock_actual = (float) $insumoBloqueado->stock_actual + $cantidad;
-                    $insumoBloqueado->save();
+                // Vincular el movimiento presupuestario a la compra registrada
+                $movimientoPresupuesto->update(['compra_id' => $compra->id]);
 
-                    // Registrar en bitácora inmutable de Kardex
-                    MovimientoInventario::create([
-                        'insumo_id' => $insumoBloqueado->id,
-                        'usuario_id' => $usuario->id,
+                // Paso 3: Guardar líneas de detalle y actualizar existencias en inventario (CP-09, PI-01)
+                $recepciones = [];
+                foreach ($detalles as $indice => $linea) {
+                    $insumoId = $linea['insumo_id'] ?? null;
+                    $tipo = $linea['tipo_item'] ?? ($insumoId ? 'insumo' : 'otro');
+                    if ($tipo === 'equipo') {
+                        $recibida = count($linea['unidades'] ?? []);
+                        if (isset($linea['cantidad_recibida']) && (float) $linea['cantidad_recibida'] !== (float) $recibida) {
+                            throw ValidationException::withMessages(["items.{$indice}.cantidad_recibida" => 'Complete la serie y ubicación de cada unidad que desea recibir.']);
+                        }
+                    } else {
+                        $recibida = $tipo === 'otro' ? (float) $linea['cantidad'] : (float) ($linea['cantidad_recibida'] ?? $linea['cantidad']);
+                    }
+                    if ($recibida < 0 || $recibida > (float) $linea['cantidad']) {
+                        throw ValidationException::withMessages(["items.{$indice}.cantidad_recibida" => 'La cantidad recibida debe estar entre cero y la cantidad facturada.']);
+                    }
+                    $cantidad = (float) $linea['cantidad'];
+                    $costoUnitario = (float) $linea['costo_unitario'];
+                    $totalLinea = $totalesLineas[$indice];
+
+                    $detalle = CompraDetalle::create([
                         'compra_id' => $compra->id,
-                        'solicitud_id' => null,
-                        'tipo' => 'ingreso_compra',
+                        'insumo_id' => $tipo === 'insumo' ? $insumoId : null,
+                        'tipo_item' => $tipo, 'cantidad_recibida' => $tipo === 'otro' ? $cantidad : 0,
+                        'codigo_proveedor' => trim($linea['codigo_proveedor'] ?? '') ?: null,
+                        'ficha_equipo' => $tipo === 'equipo' ? ($linea['ficha_equipo'] ?? []) : null,
+                        'descripcion' => trim($linea['descripcion']),
                         'cantidad' => $cantidad,
-                        'fecha' => now(),
+                        'costo_unitario' => $costoUnitario,
+                        'impuesto' => $totalLinea['impuesto'],
+                        'descuento_porcentaje' => $totalLinea['descuento_porcentaje'],
+                        'descuento_monto' => $totalLinea['descuento_monto'],
+                    ]);
+
+                    if ($tipo !== 'otro' && $recibida > 0) {
+                        $recepciones[] = ['detalle_id' => $detalle->id, 'cantidad' => $recibida, 'ficha_equipo' => $tipo === 'equipo' ? ($linea['ficha_equipo'] ?? []) : [], 'unidades' => $tipo === 'equipo' ? ($linea['unidades'] ?? []) : []];
+                    }
+                }
+                if ($recepciones !== []) {
+                    app(RecepcionCompraService::class)->registrar($compra, $recepciones, $usuario, $datosCompra['clave_recepcion'] ?? (string) Str::uuid());
+                } elseif (! $compra->detalles()->where('tipo_item', '!=', 'otro')->exists()) {
+                    $compra->update(['estado' => 'ingresada_inventario']);
+                }
+
+                // Paso 4: Almacenar respaldo digital del documento con su hash SHA-256 (CP-10)
+                if ($archivoDocumento && $hashSha256) {
+                    $tipoDoc = $datosCompra['tipo_documento'] ?? 'factura';
+                    $rutaAlmacenada = $archivoDocumento->store('documentos/compras', 'local');
+                    if (! $rutaAlmacenada) {
+                        throw new \RuntimeException('No se pudo guardar el respaldo de la factura.');
+                    }
+
+                    Documento::create([
+                        'tipo' => $tipoDoc,
+                        'ruta' => $rutaAlmacenada,
+                        'nombre_original' => $archivoDocumento->getClientOriginalName(),
+                        'hash_sha256' => $hashSha256,
+                        'documentable_type' => Compra::class,
+                        'documentable_id' => $compra->id,
+                        'subido_por' => $usuario->id,
+                        'creado_en' => now(),
                     ]);
                 }
-            }
 
-            // Paso 4: Almacenar respaldo digital del documento con su hash SHA-256 (CP-10)
-            if ($archivoDocumento && $hashSha256) {
-                $tipoDoc = $datosCompra['tipo_documento'] ?? 'factura';
-                $rutaAlmacenada = $archivoDocumento->store('documentos/compras', 'local');
-
-                Documento::create([
-                    'tipo' => $tipoDoc,
-                    'ruta' => $rutaAlmacenada,
-                    'nombre_original' => $archivoDocumento->getClientOriginalName(),
-                    'hash_sha256' => $hashSha256,
-                    'documentable_type' => Compra::class,
-                    'documentable_id' => $compra->id,
-                    'subido_por' => $usuario->id,
-                    'creado_en' => now(),
+                return $compra->refresh()->load([
+                    'proveedor',
+                    'carrera',
+                    'detalles.insumo',
+                    'movimientosPresupuesto',
+                    'movimientosInventario',
+                    'documentos',
+                    'detalles.equipos', 'recepciones.usuario',
                 ]);
+            });
+        } catch (Throwable $e) {
+            if ($rutaAlmacenada) {
+                Storage::disk('local')->delete($rutaAlmacenada);
             }
+            if ($e instanceof QueryException) {
+                $mensaje = $e->getMessage();
+                if (str_contains($mensaje, 'equipos_serie_normalizada_unique')) {
+                    throw ValidationException::withMessages(['recepcion' => 'Una de las series ya fue registrada en otra recepción.']);
+                }
+                if (str_contains($mensaje, 'documentos_hash_sha256_unique') || str_contains($mensaje, 'documentos_compra_hash_unique') || str_contains($mensaje, 'documentos.hash_sha256') || str_contains($mensaje, 'compras_proveedor_id_numero_documento_unique') || str_contains($mensaje, 'compras_folio_normalizado_unique') || str_contains($mensaje, 'compras.proveedor_id, compras.numero_documento')) {
+                    throw new DocumentoDuplicadoException('La factura ya fue registrada. Revise el historial antes de volver a ingresar el documento.');
+                }
+            }
+            throw $e;
+        }
+    }
 
-            return $compra->load([
-                'proveedor',
-                'carrera',
-                'detalles.insumo',
-                'movimientosPresupuesto',
-                'movimientosInventario',
-                'documentos',
-            ]);
-        });
+    public function recibirPendientes(Compra $compra, array $lineas, User $usuario, string $clave): RecepcionCompra
+    {
+        Gate::forUser($usuario)->authorize('update', $compra);
+
+        return app(RecepcionCompraService::class)->registrar($compra, $lineas, $usuario, $clave);
     }
 
     /**
@@ -174,7 +269,7 @@ class CompraService
      */
     public function listarCompras(?int $carreraId = null): Collection
     {
-        $query = Compra::with(['proveedor', 'carrera', 'detalles.insumo', 'documentos'])
+        $query = Compra::with(['proveedor', 'carrera', 'detalles.insumo', 'detalles.equipos', 'documentos'])
             ->latest('fecha')
             ->orderByDesc('id');
 
@@ -193,6 +288,13 @@ class CompraService
      */
     protected function validarDatosCompra(array $datosCompra, array $detalles): void
     {
+        Validator::make($datosCompra, ['fecha' => 'required|date_format:Y-m-d', 'numero_documento' => 'required|string|max:255', 'monto_total_documento' => 'nullable|integer|min:0', 'tipo_documento' => 'sometimes|in:factura,orden_compra'])->validate();
+        Validator::make(['items' => $detalles], [
+            'items' => 'required|array|min:1|max:100', 'items.*.descripcion' => 'required|string|max:255',
+            'items.*.cantidad' => 'required|numeric|min:0.01|max:99999999.99', 'items.*.costo_unitario' => 'required|numeric|min:0|max:999999999999',
+            'items.*.impuesto' => 'sometimes|numeric|min:0|max:999999999999', 'items.*.descuento_porcentaje' => 'sometimes|numeric|min:0|max:100', 'items.*.tipo_item' => 'sometimes|in:insumo,equipo,otro',
+            'items.*.cantidad_recibida' => 'nullable|numeric|min:0', 'items.*.unidades' => 'sometimes|array|max:500',
+        ])->validate();
         $errores = [];
 
         if (empty($datosCompra['proveedor_id']) || ! Proveedor::where('id', $datosCompra['proveedor_id'])->exists()) {
@@ -216,6 +318,19 @@ class CompraService
         }
 
         foreach ($detalles as $i => $item) {
+            foreach (['costo_unitario', 'impuesto'] as $campoMonto) {
+                $valor = (float) ($item[$campoMonto] ?? 0);
+                if ($valor !== round($valor)) {
+                    $errores["items.{$i}.{$campoMonto}"] = 'Los montos CLP deben ingresarse sin decimales.';
+                }
+            }
+            $tipo = $item['tipo_item'] ?? (! empty($item['insumo_id']) ? 'insumo' : 'otro');
+            if ($tipo === 'insumo' && (empty($item['insumo_id']) || ! Insumo::whereKey($item['insumo_id'])->exists())) {
+                $errores["items.{$i}.insumo_id"] = 'Seleccione un insumo existente para esta línea.';
+            }
+            if ($tipo === 'equipo' && floor((float) $item['cantidad']) !== (float) $item['cantidad']) {
+                $errores["items.{$i}.cantidad"] = 'La cantidad facturada de equipos debe ser un número entero.';
+            }
             if (empty($item['descripcion']) || trim($item['descripcion']) === '') {
                 $errores["detalles.{$i}.descripcion"] = 'La descripción del ítem en la fila '.($i + 1).' es obligatoria.';
             }

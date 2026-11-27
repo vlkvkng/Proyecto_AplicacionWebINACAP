@@ -129,7 +129,8 @@ class InventarioService
         User $usuario,
         string $tipo = 'ingreso_manual',
         ?int $compraId = null,
-        ?int $solicitudId = null
+        ?int $solicitudId = null,
+        ?int $recepcionCompraId = null
     ): MovimientoInventario {
         $this->validarCantidadPositiva($cantidad);
         app(CatalogoService::class)->validarCantidad($insumo->unidad, $cantidad, 'cantidadMovimiento');
@@ -139,7 +140,7 @@ class InventarioService
             throw new InvalidArgumentException("Tipo de ingreso inválido: {$tipo}");
         }
 
-        return DB::transaction(function () use ($insumo, $cantidad, $usuario, $tipo, $compraId, $solicitudId) {
+        return DB::transaction(function () use ($insumo, $cantidad, $usuario, $tipo, $compraId, $solicitudId, $recepcionCompraId) {
             // Bloqueo pesimista para evitar condiciones de carrera (PI-02)
             /** @var Insumo $insumoBloqueado */
             $insumoBloqueado = Insumo::where('id', $insumo->id)->lockForUpdate()->firstOrFail();
@@ -151,6 +152,7 @@ class InventarioService
                 'insumo_id' => $insumoBloqueado->id,
                 'usuario_id' => $usuario->id,
                 'compra_id' => $compraId,
+                'recepcion_compra_id' => $recepcionCompraId,
                 'solicitud_id' => $solicitudId,
                 'tipo' => $tipo,
                 'cantidad' => $cantidad,

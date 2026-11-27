@@ -5,8 +5,15 @@ use App\Exceptions\SaldoInsuficienteException;
 use App\Models\Carrera;
 use App\Models\Compra;
 use App\Models\Insumo;
+use App\Models\Marca;
 use App\Models\Proveedor;
+use App\Models\Categoria;
+use App\Models\Subcategoria;
+use App\Models\ModeloEquipo;
+use App\Models\Ubicacion;
+use App\Models\UnidadMedida;
 use App\Services\CompraService;
+use App\Services\FormatoHelper;
 use App\Services\OcrService;
 use App\Services\PresupuestoService;
 use Illuminate\Support\Facades\Auth;
@@ -14,6 +21,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Volt\Component;
 use Livewire\WithFileUploads;
 
@@ -37,6 +45,17 @@ new #[Layout('layouts.app')] class extends Component
     public bool $procesandoOcr = false;
     public ?string $ocrMensaje = null;
     public ?float $ocrConfianza = null;
+    public array $ocrAdvertencias = [];
+    public array $proveedorDetectado = [];
+    public ?string $monto_total_documento = null;
+    #[Locked]
+    public ?string $claveIngreso = null;
+    public bool $mostrarModalRecepcion = false;
+    #[Locked]
+    public ?int $compraRecepcionId = null;
+    #[Locked]
+    public ?string $claveRecepcion = null;
+    public array $recepcionLineas = [];
 
     // Datos del formulario de revisión (CP-08 y CP-09)
     public ?int $proveedor_id = null;
@@ -81,12 +100,12 @@ new #[Layout('layouts.app')] class extends Component
     public function abrirModalIngreso(): void
     {
         Gate::authorize('create', Compra::class);
-        $this->reset(['archivoDocumento', 'ocrMensaje', 'ocrConfianza', 'numero_documento', 'items']);
+        $this->reset(['archivoDocumento', 'ocrMensaje', 'ocrConfianza', 'numero_documento', 'items', 'ocrAdvertencias', 'proveedorDetectado', 'monto_total_documento', 'proveedor_id']);
+        $this->resetValidation();
+        $this->claveIngreso = (string) Str::uuid();
         $this->pasoActual = 1;
         $this->fecha = date('Y-m-d');
-        $this->items = [
-            ['insumo_id' => null, 'descripcion' => '', 'cantidad' => 1, 'costo_unitario' => 0, 'impuesto' => 0]
-        ];
+        $this->items = [$this->nuevaLinea()];
         $this->mostrarModalIngreso = true;
     }
 
@@ -98,11 +117,11 @@ new #[Layout('layouts.app')] class extends Component
         Gate::authorize('create', Compra::class);
 
         $this->validate([
-            'archivoDocumento' => 'required|file|mimes:pdf,jpg,jpeg,png|max:10240',
+            'archivoDocumento' => 'required|file|mimes:pdf,jpg,jpeg,png,txt|max:10240',
         ], [
             'archivoDocumento.required' => 'Seleccione un archivo de factura u orden de compra.',
             'archivoDocumento.file' => 'El elemento cargado debe ser un archivo válido.',
-            'archivoDocumento.mimes' => 'El archivo debe tener formato PDF, JPG o PNG.',
+            'archivoDocumento.mimes' => 'El archivo debe tener formato PDF, JPG, PNG o TXT.',
             'archivoDocumento.max' => 'El archivo no debe exceder 10 MB de tamaño.',
         ]);
 
@@ -114,15 +133,19 @@ new #[Layout('layouts.app')] class extends Component
             $ocrService->validarNoDuplicado($hash);
 
             $resultado = $ocrService->extraerDatos($this->archivoDocumento);
+            $this->ocrAdvertencias = $resultado['advertencias'] ?? [];
+            $this->proveedorDetectado = ['nombre' => $resultado['proveedor_nombre'] ?? '', 'rut' => $resultado['proveedor_rut'] ?? ''];
 
             if ($resultado['ocr_exitoso']) {
                 $this->ocrConfianza = $resultado['confianza'];
                 $this->numero_documento = $resultado['numero_documento'] ?? '';
                 $this->fecha = $resultado['fecha'] ?? date('Y-m-d');
+                $this->monto_total_documento = $resultado['monto_total'] !== null ? (string) (int) round($resultado['monto_total']) : null;
 
                 // Si detectó RUT de proveedor, intentar mapear al proveedor existente
                 if (! empty($resultado['proveedor_rut'])) {
-                    $prov = Proveedor::where('rut', $resultado['proveedor_rut'])->first();
+                    $rut = \App\Services\FormatoHelper::limpiarRut($resultado['proveedor_rut']);
+                    $prov = Proveedor::where('activo', true)->get()->first(fn ($p) => \App\Services\FormatoHelper::limpiarRut($p->rut) === $rut);
                     if ($prov) {
                         $this->proveedor_id = $prov->id;
                     }
@@ -135,17 +158,24 @@ new #[Layout('layouts.app')] class extends Component
                         // Buscar si existe un insumo con nombre similar para sugerir vinculación
                         $insumoSugerido = Insumo::where('nombre', 'LIKE', '%' . trim($item['descripcion']) . '%')->first();
 
-                        $this->items[] = [
+                        $tipo = preg_match('/notebook|tablet|computador|osciloscopio|mult[ií]metro|router|switch|impresora/iu', $item['descripcion']) ? 'equipo' : 'insumo';
+                        $this->items[] = array_merge($this->nuevaLinea(), [
                             'insumo_id' => $insumoSugerido?->id,
+                            'tipo_item' => $tipo,
+                            'codigo_proveedor' => $item['codigo_proveedor'] ?? '',
+                            'ficha_equipo' => ['nombre' => $item['descripcion'], 'marca_id' => null, 'modelo_equipo_id' => null, 'categoria_id' => null, 'subcategoria_id' => null],
                             'descripcion' => $item['descripcion'],
                             'cantidad' => $item['cantidad'],
                             'costo_unitario' => $item['costo_unitario'],
                             'impuesto' => $item['impuesto'],
-                        ];
+                        ]);
                     }
                 }
 
-                $this->ocrMensaje = 'Datos extraídos con éxito por el motor OCR. Proceda a la revisión y validación manual.';
+                $this->ocrMensaje = 'Datos sugeridos extraídos del documento. Revise emisor, folio, precios, IVA y productos antes de confirmar.';
+                if (! $this->proveedor_id) {
+                    $this->ocrAdvertencias[] = 'El proveedor detectado no está seleccionado. Verifique su RUT y regístrelo en Proveedores si aún no existe.';
+                }
             } else {
                 $this->ocrMensaje = $resultado['error'] ?? 'El documento no pudo ser procesado automáticamente. Digite los campos manualmente.';
             }
@@ -161,13 +191,190 @@ new #[Layout('layouts.app')] class extends Component
 
     public function agregarLinea(): void
     {
-        $this->items[] = [
+        $this->items[] = $this->nuevaLinea();
+    }
+
+    public function updatedArchivoDocumento(): void
+    {
+        $this->reset(['ocrMensaje', 'ocrConfianza', 'ocrAdvertencias', 'proveedorDetectado', 'monto_total_documento', 'proveedor_id', 'numero_documento']);
+        $this->items = [$this->nuevaLinea()];
+        $this->fecha = now()->toDateString();
+        $this->pasoActual = 1;
+        $this->resetValidation();
+    }
+
+    protected function nuevaLinea(): array
+    {
+        return [
             'insumo_id' => null,
+            'tipo_item' => 'insumo', 'cantidad_recibida' => 0, 'unidades' => [],
+            'ficha_equipo' => ['nombre' => '', 'marca_id' => null, 'modelo_equipo_id' => null, 'categoria_id' => null, 'subcategoria_id' => null],
+            'ubicacion_id' => Ubicacion::orderBy('id')->value('id'),
             'descripcion' => '',
             'cantidad' => 1,
             'costo_unitario' => 0,
+            'descuento_porcentaje' => 0,
             'impuesto' => 0,
         ];
+    }
+
+    public function catalogosRecepcion(): array
+    {
+        $modelos = ModeloEquipo::with('marca')
+            ->where('activo', true)
+            ->whereHas('marca', fn ($q) => $q->where('activo', true))
+            ->orderBy('nombre')
+            ->get();
+        $marcas = Marca::where('activo', true)
+            ->whereHas('modelos', fn ($q) => $q->where('activo', true))
+            ->orderBy('nombre')
+            ->get();
+
+        return ['modelos' => $modelos, 'marcas' => $marcas, 'categorias' => Categoria::where('activo', true)->orderBy('orden')->get(), 'subcategorias' => Subcategoria::where('activo', true)->orderBy('orden')->get(), 'ubicaciones' => Ubicacion::orderBy('nombre')->get()];
+    }
+
+    private function sincronizarFicha(array &$lineas, $valor, string $clave): void
+    {
+        if (! preg_match('/^(\d+)\.ficha_equipo\.(categoria_id|subcategoria_id|marca_id|modelo_equipo_id)$/', (string) $clave, $m)) {
+            return;
+        }
+        $indice = (int) $m[1];
+        if (! isset($lineas[$indice]['ficha_equipo'])) {
+            return;
+        }
+        if ($m[2] === 'categoria_id') {
+            $lineas[$indice]['ficha_equipo']['subcategoria_id'] = null;
+            $lineas[$indice]['ficha_equipo']['marca_id'] = null;
+        }
+        if ($m[2] === 'subcategoria_id') {
+            $lineas[$indice]['ficha_equipo']['marca_id'] = null;
+        }
+        if ($m[2] === 'modelo_equipo_id') {
+            $modelo = ModeloEquipo::find($valor);
+            if ($modelo) {
+                if (! empty($modelo->marca_id)) {
+                    $lineas[$indice]['ficha_equipo']['marca_id'] = (int) $modelo->marca_id;
+                }
+                if (! empty($modelo->categoria_id)) {
+                    $lineas[$indice]['ficha_equipo']['categoria_id'] = (int) $modelo->categoria_id;
+                }
+                if (! empty($modelo->subcategoria_id)) {
+                    $lineas[$indice]['ficha_equipo']['subcategoria_id'] = (int) $modelo->subcategoria_id;
+                }
+            }
+
+            return;
+        }
+        $lineas[$indice]['ficha_equipo']['modelo_equipo_id'] = null;
+    }
+
+    public function updatedItems($valor, $clave): void
+    {
+        $this->sincronizarFicha($this->items, $valor, (string) $clave);
+        $this->recalcularIvaPorDescuento((string) $clave);
+    }
+
+    private function recalcularIvaPorDescuento(string $clave): void
+    {
+        if (! preg_match('/^(\d+)\.(cantidad|costo_unitario|descuento_porcentaje)$/', $clave, $coincidencias)) {
+            return;
+        }
+
+        $indice = (int) $coincidencias[1];
+        if (! isset($this->items[$indice])) {
+            return;
+        }
+
+        $linea = $this->items[$indice];
+        if ((float) ($linea['descuento_porcentaje'] ?? 0) <= 0) {
+            return;
+        }
+
+        $this->items[$indice]['impuesto'] = CompraService::calcularLinea($linea)['impuesto'];
+    }
+
+    public function updatedRecepcionLineas($valor, $clave): void
+    {
+        $this->sincronizarFicha($this->recepcionLineas, $valor, (string) $clave);
+    }
+
+    public function prepararUnidades(int $indice, bool $pendientes = false): void
+    {
+        Gate::authorize('create', Compra::class);
+        $campo = $pendientes ? 'recepcionLineas' : 'items';
+        abort_unless(isset($this->{$campo}[$indice]), 404);
+        $this->validate([$campo.'.'.$indice.'.cantidad_recibida' => 'required|integer|min:0|max:500']);
+        $linea = $this->{$campo}[$indice];
+        if (empty($linea['ficha_equipo']['nombre'])) {
+            $this->{$campo}[$indice]['ficha_equipo']['nombre'] = $linea['descripcion'] ?? '';
+        }
+        if ((int) $linea['cantidad_recibida'] > (float) ($linea['pendiente'] ?? $linea['cantidad'])) {
+            $this->addError('recepcion', 'La cantidad recibida no puede superar lo facturado o pendiente.');
+            return;
+        }
+        $unidades = array_slice($linea['unidades'] ?? [], 0, (int) $linea['cantidad_recibida']);
+        while (count($unidades) < (int) $linea['cantidad_recibida']) {
+            $unidades[] = ['numero_serie' => '', 'ubicacion_id' => $linea['ubicacion_id'] ?? null, 'reservado_clases' => false];
+        }
+        $this->{$campo}[$indice]['unidades'] = $unidades;
+    }
+
+    public function abrirRecepcion(int $id): void
+    {
+        $compra = Compra::with('detalles')->findOrFail($id);
+        Gate::authorize('update', $compra);
+        $this->resetValidation();
+        $this->compraRecepcionId = $id;
+        $this->claveRecepcion = (string) Str::uuid();
+        $this->recepcionLineas = [];
+        foreach ($compra->detalles as $detalle) {
+            $pendiente = round((float) $detalle->cantidad - (float) $detalle->cantidad_recibida, 2);
+            if ($detalle->tipo_item === 'otro' || $pendiente <= 0) {
+                continue;
+            }
+            $ficha = $detalle->ficha_equipo ?? ['nombre' => $detalle->descripcion, 'marca_id' => null, 'modelo_equipo_id' => null, 'categoria_id' => null, 'subcategoria_id' => null];
+            if (! empty($ficha['modelo_equipo_id'])) {
+                $modelo = ModeloEquipo::find($ficha['modelo_equipo_id']);
+                if ($modelo) {
+                    $ficha['marca_id'] ??= $modelo->marca_id;
+                    $ficha['categoria_id'] ??= $modelo->categoria_id;
+                    $ficha['subcategoria_id'] ??= $modelo->subcategoria_id;
+                }
+            }
+            $this->recepcionLineas[] = [
+                'detalle_id' => $detalle->id, 'descripcion' => $detalle->descripcion, 'tipo_item' => $detalle->tipo_item,
+                'cantidad' => (float) $detalle->cantidad, 'pendiente' => $pendiente, 'cantidad_recibida' => 0,
+                'ficha_equipo' => $ficha,
+                'ficha_bloqueada' => (float) $detalle->cantidad_recibida > 0, 'unidades' => [], 'ubicacion_id' => Ubicacion::orderBy('id')->value('id'),
+            ];
+        }
+        $this->mostrarModalDetalle = false;
+        $this->mostrarModalRecepcion = true;
+    }
+
+    public function cerrarRecepcion(): void
+    {
+        $this->reset(['mostrarModalRecepcion', 'compraRecepcionId', 'claveRecepcion', 'recepcionLineas']);
+        $this->resetValidation();
+    }
+
+    public function confirmarRecepcion(CompraService $service): void
+    {
+        $compra = Compra::findOrFail($this->compraRecepcionId);
+        Gate::authorize('update', $compra);
+        $lineas = [];
+        foreach ($this->recepcionLineas as $linea) {
+            if ((float) ($linea['cantidad_recibida'] ?? 0) > 0) {
+                $lineas[] = ['detalle_id' => $linea['detalle_id'], 'cantidad' => $linea['cantidad_recibida'], 'ficha_equipo' => $linea['ficha_equipo'] ?? [], 'unidades' => $linea['unidades'] ?? []];
+            }
+        }
+        try {
+            $service->recibirPendientes($compra, $lineas, Auth::user(), $this->claveRecepcion ?? '');
+            $this->cerrarRecepcion();
+            session()->flash('mensaje', 'Recepción registrada. Solo se incorporaron las unidades recibidas; el presupuesto no volvió a descontarse.');
+        } catch (ValidationException $e) {
+            $this->setErrorBag($e->validator->getMessageBag());
+        }
     }
 
     public function eliminarLinea(int $index): void
@@ -180,11 +387,10 @@ new #[Layout('layouts.app')] class extends Component
     {
         $total = 0.0;
         foreach ($this->items as $item) {
-            $cant = (float) ($item['cantidad'] ?? 0);
-            $costo = (float) ($item['costo_unitario'] ?? 0);
-            $imp = (float) ($item['impuesto'] ?? 0);
-            $total += ($cant * $costo) + $imp;
+            $totalesLinea = CompraService::calcularLinea($item);
+            $total += $totalesLinea['subtotal_neto'] + $totalesLinea['impuesto'];
         }
+
         return $total;
     }
 
@@ -196,6 +402,8 @@ new #[Layout('layouts.app')] class extends Component
         Gate::authorize('create', Compra::class);
 
         $this->validate([
+            'archivoDocumento' => 'nullable|file|mimes:pdf,jpg,jpeg,png,txt|max:10240',
+            'monto_total_documento' => 'nullable|integer|min:0',
             'proveedor_id' => 'required|exists:proveedores,id',
             'carrera_id' => 'required|exists:carreras,id',
             'numero_documento' => 'required|string|max:100',
@@ -204,6 +412,7 @@ new #[Layout('layouts.app')] class extends Component
             'items.*.descripcion' => 'required|string|min:2',
             'items.*.cantidad' => 'required|numeric|min:0.01',
             'items.*.costo_unitario' => 'required|numeric|min:0',
+            'items.*.descuento_porcentaje' => 'sometimes|numeric|min:0|max:100',
         ], [
             'proveedor_id.required' => 'Debe seleccionar un proveedor.',
             'proveedor_id.exists' => 'El proveedor seleccionado no es válido.',
@@ -219,6 +428,9 @@ new #[Layout('layouts.app')] class extends Component
             'items.*.cantidad.min' => 'La cantidad debe ser mayor a 0.',
             'items.*.costo_unitario.required' => 'El costo unitario es obligatorio.',
             'items.*.costo_unitario.min' => 'El costo unitario no puede ser negativo.',
+            'items.*.descuento_porcentaje.numeric' => 'El descuento por línea debe ser un porcentaje.',
+            'items.*.descuento_porcentaje.min' => 'El descuento por línea no puede ser negativo.',
+            'items.*.descuento_porcentaje.max' => 'El descuento por línea no puede superar el 100 %.',
         ]);
 
         try {
@@ -226,16 +438,19 @@ new #[Layout('layouts.app')] class extends Component
             foreach ($this->items as $item) {
                 $itemsNormalizados[] = array_merge($item, [
                     'costo_unitario' => (float) \App\Services\FormatoHelper::sanitizarMontoEntero($item['costo_unitario'] ?? 0),
+                    'descuento_porcentaje' => (float) ($item['descuento_porcentaje'] ?? 0),
                 ]);
             }
 
-            $compraService->registrarCompraEIngreso(
+            $compra = $compraService->registrarCompraEIngreso(
                 [
                     'proveedor_id' => (int) $this->proveedor_id,
                     'carrera_id' => (int) $this->carrera_id,
                     'numero_documento' => trim($this->numero_documento),
                     'fecha' => $this->fecha,
                     'tipo_documento' => $this->tipo_documento,
+                    'monto_total_documento' => $this->monto_total_documento,
+                    'clave_recepcion' => $this->claveIngreso,
                 ],
                 $itemsNormalizados,
                 Auth::user(),
@@ -243,7 +458,7 @@ new #[Layout('layouts.app')] class extends Component
             );
 
             $this->reset(['mostrarModalIngreso', 'archivoDocumento', 'items', 'numero_documento', 'ocrMensaje', 'ocrConfianza']);
-            session()->flash('mensaje', 'Compra confirmada, presupuesto debitado e inventario actualizado exitosamente.');
+            session()->flash('mensaje', $compra->estado === 'pendiente_recepcion' ? 'Factura registrada y presupuesto debitado una sola vez. Las unidades que aún no llegaron quedan pendientes de recepción.' : 'Compra confirmada, presupuesto debitado e inventario actualizado exitosamente.');
         } catch (ValidationException $e) {
             foreach ($e->errors() as $campo => $mensajes) {
                 $this->addError($campo, $mensajes[0]);
@@ -288,6 +503,7 @@ new #[Layout('layouts.app')] class extends Component
                             <th class="px-4 py-3 text-left">Carrera</th>
                             <th class="px-4 py-3 text-left">Fecha</th>
                             <th class="px-4 py-3 text-right">Monto Total</th>
+                            <th class="px-4 py-3 text-center">Recepción</th>
                             <th class="px-4 py-3 text-center">Ítems Ingresados</th>
                             <th class="px-4 py-3 text-center">Respaldo Digital</th>
                             <th class="px-4 py-3 text-center">Acciones</th>
@@ -301,6 +517,7 @@ new #[Layout('layouts.app')] class extends Component
                                 <td class="px-4 py-3 text-gray-700">{{ $c->carrera->nombre ?? 'Carrera' }}</td>
                                 <td class="px-4 py-3 text-gray-600">{{ $c->fecha->format('d/m/Y') }}</td>
                                 <td class="px-4 py-3 text-right font-bold text-gray-900">${{ number_format($c->monto_total, 0, ',', '.') }}</td>
+                                <td class="px-4 py-3 text-center"><span class="inline-flex px-2 py-1 rounded-full text-xs font-semibold {{ $c->estado === 'pendiente_recepcion' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700' }}">{{ ['pendiente_recepcion' => 'Con pendientes', 'ingresada_inventario' => 'Completa', 'registrada' => 'Registrada', 'recibida_con_diferencias' => 'Con diferencias', 'anulada' => 'Anulada'][$c->estado] ?? $c->estado }}</span></td>
                                 <td class="px-4 py-3 text-center">
                                     <button
                                         type="button"
@@ -330,6 +547,7 @@ new #[Layout('layouts.app')] class extends Component
                                     @endif
                                 </td>
                                 <td class="px-4 py-3 text-center whitespace-nowrap">
+                                    <div class="flex flex-col items-center gap-2">
                                     <button
                                         type="button"
                                         wire:click="verDetalle({{ $c->id }})"
@@ -342,11 +560,15 @@ new #[Layout('layouts.app')] class extends Component
                                         </svg>
                                         Ver ítems
                                     </button>
+                                    @if(in_array($c->estado, ['pendiente_recepcion', 'recibida_con_diferencias'], true))
+                                        @can('update', $c)<button type="button" wire:click="abrirRecepcion({{ $c->id }})" class="px-2.5 py-1 text-xs font-semibold text-red-700 border border-red-200 rounded">Recibir pendientes</button>@endcan
+                                    @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="8" class="px-4 py-8 text-center text-gray-400">No hay compras ingresadas en el inventario.</td>
+                                <td colspan="9" class="px-4 py-8 text-center text-gray-400">No hay compras ingresadas en el inventario.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -357,7 +579,7 @@ new #[Layout('layouts.app')] class extends Component
         <!-- Modal Ingreso Documental y Revisión Humana (CP-08, CP-09, CP-10) -->
         @if($mostrarModalIngreso)
             <div class="fixed inset-0 z-50 overflow-y-auto bg-gray-900 bg-opacity-50 flex items-center justify-center p-4">
-                <div class="bg-white rounded-lg shadow-xl max-w-3xl w-full p-6 space-y-5">
+                <div class="bg-white rounded-lg shadow-xl max-w-4xl w-full p-6 space-y-5 max-h-[90vh] overflow-y-auto">
                     <div class="flex justify-between items-center border-b pb-3">
                         <div>
                             <h3 class="text-lg font-bold text-gray-800">
@@ -397,7 +619,7 @@ new #[Layout('layouts.app')] class extends Component
                             <div class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center">
                                 <label class="cursor-pointer block">
                                     <span class="text-sm font-semibold text-red-700 hover:text-red-800">Seleccionar Factura u Orden de Compra (PDF, PNG, JPG, TXT)</span>
-                                    <input type="file" wire:model="archivoDocumento" class="hidden" />
+                                    <input type="file" wire:model="archivoDocumento" accept=".pdf,.png,.jpg,.jpeg,.txt" class="hidden" />
                                 </label>
                                 @if($archivoDocumento)
                                     <p class="text-xs text-green-700 mt-2 font-semibold">Archivo seleccionado: {{ $archivoDocumento->getClientOriginalName() }}</p>
@@ -430,12 +652,11 @@ new #[Layout('layouts.app')] class extends Component
                         <form wire:submit="confirmarIngresoInventario" class="space-y-4">
                             @if($ocrMensaje)
                                 <div class="p-3 bg-blue-50 border border-blue-200 text-blue-800 text-xs rounded">
-                                    <strong>Estado OCR:</strong> {{ $ocrMensaje }}
-                                    @if($ocrConfianza)
-                                        <span class="ml-2 px-2 py-0.5 bg-blue-200 text-blue-900 rounded font-semibold text-[10px]">Confianza: {{ round($ocrConfianza * 100) }}%</span>
-                                    @endif
+                                    <strong>Lectura del documento:</strong> {{ $ocrMensaje }}
                                 </div>
                             @endif
+                            @foreach($ocrAdvertencias as $advertencia)<p class="p-3 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900">{{ $advertencia }}</p>@endforeach
+                            @if(!empty($proveedorDetectado['rut']))<p class="text-sm text-slate-600">Emisor detectado: <strong>{{ $proveedorDetectado['nombre'] }}</strong> · RUT {{ $proveedorDetectado['rut'] }}</p>@endif
 
                             <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-gray-50 p-3 rounded-lg border">
                                 <div>
@@ -446,6 +667,7 @@ new #[Layout('layouts.app')] class extends Component
                                             <option value="{{ $p->id }}">{{ $p->razon_social }}</option>
                                         @endforeach
                                     </select>
+                                    <div class="flex flex-wrap gap-2 mt-1 text-[10px]"><a href="{{ route('admin.proveedores') }}" target="_blank" rel="noopener" class="text-red-700 underline">Registrar proveedor</a><button type="button" wire:click="$refresh" class="text-slate-600 underline">Actualizar lista</button></div>
                                     @error('proveedor_id') <span class="text-[10px] text-red-600">{{ $message }}</span> @enderror
                                 </div>
                                 <div>
@@ -478,47 +700,46 @@ new #[Layout('layouts.app')] class extends Component
                                 </div>
                             </div>
 
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <label class="text-xs font-semibold text-gray-700">Tipo de documento<select wire:model="tipo_documento" class="block mt-1 w-full text-sm rounded-md border-gray-300"><option value="factura">Factura</option><option value="orden_compra">Orden de compra</option></select></label>
+                                <label class="text-xs font-semibold text-gray-700">Total según documento (opcional, CLP)<input wire:model="monto_total_documento" type="number" min="0" step="1" class="block mt-1 w-full text-sm rounded-md border-gray-300"></label>
+                            </div>
+                            <p class="text-xs text-slate-600">El total según documento es solo una validación: debe coincidir con la suma de líneas, descuentos e IVA. El presupuesto se descontará por el total calculado una sola vez. Indique lo recibido ahora; las unidades restantes quedarán pendientes.</p>
+                            @php $catalogos = $this->catalogosRecepcion(); $insumosIngreso = Insumo::orderBy('nombre')->get(); @endphp
+
                             <!-- Tabla de Líneas de Ítems (CP-09) -->
                             <div class="border rounded-lg overflow-hidden">
                                 <div class="bg-gray-100 px-3 py-2 flex justify-between items-center text-xs font-bold text-gray-700 uppercase">
                                     <span>Líneas de Compra / Insumos a Ingresar</span>
                                     <button type="button" wire:click="agregarLinea" class="text-red-700 hover:text-red-900 font-semibold text-xs">+ Agregar Ítem</button>
                                 </div>
-                                <div class="hidden sm:grid grid-cols-12 gap-2 px-3 py-1 bg-gray-50 text-[10px] font-bold text-gray-500 uppercase border-b">
-                                    <div class="col-span-4">Descripción en Factura *</div>
-                                    <div class="col-span-3">Insumo Inventario</div>
-                                    <div class="col-span-2">Cantidad *</div>
-                                    <div class="col-span-2">Costo Unit. (CLP) *</div>
-                                    <div class="col-span-1 text-center">Quitar</div>
-                                </div>
-                                <div class="max-h-60 overflow-y-auto p-2 space-y-2">
+                                <div class="p-3 space-y-4">
                                     @foreach($items as $i => $item)
-                                        <div class="space-y-1">
-                                            <div class="grid grid-cols-12 gap-2 items-center bg-gray-50 p-2 rounded border text-xs">
-                                                <div class="col-span-4">
-                                                    <input type="text" wire:model="items.{{ $i }}.descripcion" placeholder="Descripción en factura *" class="w-full text-xs p-1 border-gray-300 rounded" />
-                                                </div>
-                                                <div class="col-span-3">
-                                                    <select wire:model="items.{{ $i }}.insumo_id" class="w-full text-xs p-1 border-gray-300 rounded">
-                                                        <option value="">(Asociar Insumo)</option>
-                                                        @foreach(Insumo::orderBy('nombre')->get() as $ins)
-                                                            <option value="{{ $ins->id }}">{{ $ins->nombre }} (Stock: {{ (int)$ins->stock_actual }})</option>
-                                                        @endforeach
-                                                    </select>
-                                                </div>
-                                                <div class="col-span-2">
-                                                    <input type="number" step="0.01" wire:model.live="items.{{ $i }}.cantidad" placeholder="Cant. *" class="w-full text-xs p-1 border-gray-300 rounded" title="Cantidad" />
-                                                </div>
-                                                <div class="col-span-2">
-                                                    <input type="number" step="1" min="0" onkeydown="if(event.key === '.' || event.key === ',' || event.key === 'e' || event.key === 'E' || event.key === '-') event.preventDefault();" oninput="this.value = this.value.replace(/[^0-9]/g, '')" wire:model.live="items.{{ $i }}.costo_unitario" placeholder="Costo Unit. *" class="w-full text-xs p-1 border-gray-300 rounded" title="Costo Unitario (CLP sin decimales)" />
-                                                </div>
-                                                <div class="col-span-1 text-center">
-                                                    <button type="button" wire:click="eliminarLinea({{ $i }})" class="text-red-600 hover:text-red-800 font-bold" title="Eliminar fila">&times;</button>
-                                                </div>
+                                        @php
+                                            $tipoLinea = $item['tipo_item'] ?? (!empty($item['insumo_id']) ? 'insumo' : 'otro');
+                                            $porcentajeLinea = (float) ($item['descuento_porcentaje'] ?? 0);
+                                            $totalesLinea = CompraService::calcularLinea($item);
+                                        @endphp
+                                        <div wire:key="compra-item-{{ $i }}" class="space-y-3 border border-slate-200 rounded-lg p-3 bg-slate-50">
+                                            <div class="flex justify-between items-center gap-3"><strong class="text-sm">Línea {{ $i + 1 }}{{ !empty($item['codigo_proveedor']) ? ' · Ref. proveedor: '.$item['codigo_proveedor'] : '' }}</strong><button type="button" wire:click="eliminarLinea({{ $i }})" class="text-xs text-red-700 underline">Quitar línea</button></div>
+                                            <label class="block text-xs font-semibold">Descripción en factura *<input type="text" wire:model="items.{{ $i }}.descripcion" maxlength="255" class="block mt-1 w-full text-sm border-slate-300 rounded-md"></label>
+                                            <div class="grid grid-cols-1 sm:grid-cols-5 gap-3">
+                                                <label class="text-xs font-semibold">Tipo de artículo<select wire:model.live="items.{{ $i }}.tipo_item" class="block mt-1 w-full text-sm border-slate-300 rounded-md"><option value="insumo">Insumo</option><option value="equipo">Equipo</option><option value="otro">Otro / sin ingreso de stock</option></select></label>
+                                                <label class="text-xs font-semibold">Cantidad facturada *<input type="number" min="{{ $tipoLinea === 'equipo' ? '1' : '0.01' }}" step="{{ $tipoLinea === 'equipo' ? '1' : '0.01' }}" wire:model.live="items.{{ $i }}.cantidad" class="block mt-1 w-full text-sm border-slate-300 rounded-md"></label>
+                                                <label class="text-xs font-semibold">Precio unitario (CLP) *<input type="number" min="0" step="1" wire:model.live="items.{{ $i }}.costo_unitario" class="block mt-1 w-full text-sm border-slate-300 rounded-md"></label>
+                                                <label class="text-xs font-semibold">Desc. línea %<input type="number" min="0" max="100" step="0.01" wire:model.live="items.{{ $i }}.descuento_porcentaje" class="block mt-1 w-full text-sm border-slate-300 rounded-md"></label>
+                                                <label class="text-xs font-semibold">IVA de la línea (CLP)<input type="number" min="0" step="1" wire:model.live="items.{{ $i }}.impuesto" class="block mt-1 w-full text-sm border-slate-300 rounded-md {{ $porcentajeLinea > 0 ? 'bg-slate-100' : '' }}" @if($porcentajeLinea > 0) readonly @endif></label>
                                             </div>
+                                            <p class="text-[11px] text-slate-500">Precio neto línea: ${{ number_format($totalesLinea['subtotal_neto'], 0, ',', '.') }} · Descuento línea: ${{ number_format($totalesLinea['descuento_monto'], 0, ',', '.') }} · IVA línea: ${{ number_format($totalesLinea['impuesto'], 0, ',', '.') }} @if($porcentajeLinea > 0)(recalculado al 19%)@else(para cuadrar el IVA del documento)@endif</p>
+                                            @if($tipoLinea === 'insumo')
+                                                <label class="block text-xs font-semibold">Insumo de inventario<select wire:model="items.{{ $i }}.insumo_id" class="block mt-1 w-full text-sm border-slate-300 rounded-md"><option value="">Seleccionar insumo</option>@foreach($insumosIngreso as $ins)<option value="{{ $ins->id }}">{{ $ins->nombre }} ({{ FormatoHelper::formatearCantidad($ins->stock_actual, UnidadMedida::permiteDecimalesPara($ins->unidad)) }} {{ $ins->unidad }})</option>@endforeach</select></label>
+                                            @endif
+                                            <x-compra-recepcion-linea :prefijo="'items.'.$i" :linea="$item" :indice="$i" :catalogos="$catalogos" />
                                             @error("items.{$i}.descripcion") <span class="text-[10px] text-red-600 block pl-1">{{ $message }}</span> @enderror
                                             @error("items.{$i}.cantidad") <span class="text-[10px] text-red-600 block pl-1">{{ $message }}</span> @enderror
                                             @error("items.{$i}.costo_unitario") <span class="text-[10px] text-red-600 block pl-1">{{ $message }}</span> @enderror
+                                            @error("items.{$i}.descuento_porcentaje") <span class="text-[10px] text-red-600 block pl-1">{{ $message }}</span> @enderror
+                                            @error("items.{$i}.impuesto") <span class="text-[10px] text-red-600 block pl-1">{{ $message }}</span> @enderror
                                         </div>
                                     @endforeach
                                 </div>
@@ -545,10 +766,25 @@ new #[Layout('layouts.app')] class extends Component
             </div>
         @endif
 
+        @if($mostrarModalRecepcion)
+            @php $catalogos = $this->catalogosRecepcion(); @endphp
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 p-4">
+                <form wire:submit="confirmarRecepcion" role="dialog" aria-modal="true" aria-labelledby="titulo-recepcion-compra" class="bg-white max-w-4xl w-full p-6 rounded-xl shadow-xl max-h-[90vh] overflow-y-auto space-y-4">
+                    <div class="flex justify-between items-center gap-3 border-b pb-3"><h2 id="titulo-recepcion-compra" class="text-lg font-bold">Recibir pendientes de la compra #{{ $compraRecepcionId }}</h2><button type="button" wire:click="cerrarRecepcion" aria-label="Cerrar recepción" class="text-2xl text-slate-500">&times;</button></div>
+                    <p class="text-sm text-slate-600">Registre solo los artículos que llegaron en esta entrega. Esta operación no vuelve a descontar presupuesto.</p>
+                    @if($errors->any())<ul class="p-3 bg-red-50 text-red-800 rounded-lg text-sm list-disc list-inside">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
+                    @forelse($recepcionLineas as $i => $linea)
+                        <div wire:key="recepcion-pendiente-{{ $linea['detalle_id'] }}" class="space-y-2 border border-slate-200 rounded-lg p-3"><h3 class="font-semibold">{{ $linea['descripcion'] }}</h3><p class="text-xs text-slate-500">Facturado: {{ (float)$linea['cantidad'] }} · Pendiente: {{ (float)$linea['pendiente'] }}</p><x-compra-recepcion-linea :prefijo="'recepcionLineas.'.$i" :linea="$linea" :indice="$i" :catalogos="$catalogos" :pendientes="true" /></div>
+                    @empty<p class="text-sm text-slate-500">No quedan artículos pendientes en esta compra.</p>@endforelse
+                    <div class="flex justify-end gap-3 border-t pt-4"><button type="button" wire:click="cerrarRecepcion" class="px-4 py-2 text-sm text-slate-700">Cancelar</button><button type="submit" wire:loading.attr="disabled" class="px-4 py-2 text-sm font-semibold bg-red-700 text-white rounded-md disabled:opacity-50">Confirmar recepción</button></div>
+                </form>
+            </div>
+        @endif
+
         <!-- Modal Ver Detalle de Factura / Compra e Ítems Ingresados -->
         @if($mostrarModalDetalle && $compraDetalleId)
             @php
-                $compraModal = \App\Models\Compra::with(['proveedor', 'carrera', 'detalles.insumo', 'documentos'])->find($compraDetalleId);
+                $compraModal = \App\Models\Compra::with(['proveedor', 'carrera', 'detalles.insumo', 'detalles.equipos', 'documentos', 'recepciones.usuario', 'recepciones.detalles.detalleCompra'])->find($compraDetalleId);
             @endphp
             @if($compraModal)
                 <div class="fixed inset-0 z-50 overflow-y-auto bg-gray-900 bg-opacity-50 flex items-center justify-center p-4">
@@ -641,19 +877,28 @@ new #[Layout('layouts.app')] class extends Component
                                         <tbody class="divide-y divide-gray-200 bg-white">
                                             @forelse($compraModal->detalles as $index => $det)
                                                 @php
-                                                    $subtotalLinea = ($det->cantidad * $det->costo_unitario) + $det->impuesto;
+                                                    $totalesDetalle = CompraService::calcularLinea([
+                                                        'cantidad' => $det->cantidad,
+                                                        'costo_unitario' => $det->costo_unitario,
+                                                        'impuesto' => $det->impuesto,
+                                                        'descuento_porcentaje' => $det->descuento_porcentaje,
+                                                    ]);
+                                                    $subtotalLinea = $totalesDetalle['subtotal_neto'] + $totalesDetalle['impuesto'];
                                                 @endphp
                                                 <tr class="hover:bg-gray-50">
                                                     <td class="px-3 py-2.5 text-center text-gray-400 font-medium">{{ $index + 1 }}</td>
                                                     <td class="px-3 py-2.5 text-gray-900 font-medium">
                                                         {{ $det->descripcion }}
+                                                        <span class="block mt-1 text-xs text-slate-500">{{ ucfirst($det->tipo_item) }} · Recibido: {{ FormatoHelper::formatearCantidad($det->cantidad_recibida, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }} / {{ FormatoHelper::formatearCantidad($det->cantidad, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}</span>
                                                     </td>
                                                     <td class="px-3 py-2.5">
                                                         @if($det->insumo)
                                                             <div class="font-semibold text-gray-800">{{ $det->insumo->nombre }}</div>
                                                             <div class="text-[11px] text-gray-500">
-                                                                Cód: <span class="font-mono">{{ $det->insumo->codigo_barras ?? 'S/C' }}</span> &bull; Stock: {{ (int)$det->insumo->stock_actual }} {{ $det->insumo->unidad }}
+                                                                Cód: <span class="font-mono">{{ $det->insumo->codigo_barras ?? 'S/C' }}</span> &bull; Stock: {{ FormatoHelper::formatearCantidad($det->insumo->stock_actual, UnidadMedida::permiteDecimalesPara($det->insumo->unidad)) }} {{ $det->insumo->unidad }}
                                                             </div>
+                                                        @elseif($det->tipo_item === 'equipo')
+                                                            <div class="space-y-1 text-xs">@forelse($det->equipos as $equipo)<p><span class="font-mono">{{ $equipo->codigo_barras }}</span> · S/N {{ $equipo->numero_serie }}</p>@empty<span class="text-slate-500">Equipos pendientes de recepción</span>@endforelse</div>
                                                         @else
                                                             <span class="text-gray-400 italic">Sin asociar a catálogo</span>
                                                         @endif
@@ -666,6 +911,9 @@ new #[Layout('layouts.app')] class extends Component
                                                     </td>
                                                     <td class="px-3 py-2.5 text-right font-bold text-gray-900">
                                                         ${{ number_format($subtotalLinea, 0, ',', '.') }}
+                                                        @if((float) $det->descuento_porcentaje > 0)
+                                                            <span class="block mt-1 text-[11px] font-normal text-red-700">Desc. {{ (float) $det->descuento_porcentaje }}%: -${{ number_format($det->descuento_monto, 0, ',', '.') }}</span>
+                                                        @endif
                                                     </td>
                                                 </tr>
                                             @empty
@@ -691,6 +939,12 @@ new #[Layout('layouts.app')] class extends Component
                             </div>
                         </div>
 
+                        <div class="px-6 pb-4 space-y-2 text-xs">
+                            @foreach($compraModal->recepciones as $recepcion)
+                                <div class="p-3 bg-slate-50 border border-slate-200 rounded-lg">Recepción #{{ $recepcion->id }} · {{ $recepcion->fecha->format('d/m/Y H:i') }} · {{ $recepcion->usuario?->nombre }}@foreach($recepcion->detalles as $recibido)<p>{{ $recibido->detalleCompra?->descripcion }}: {{ (float)$recibido->cantidad }}</p>@endforeach</div>
+                            @endforeach
+                            @foreach($compraModal->documentos as $documento)<a href="{{ $documento->url() }}" target="_blank" rel="noopener" class="inline-flex text-red-700 underline">Ver respaldo: {{ $documento->nombre_original }}</a>@endforeach
+                        </div>
                         <!-- Footer -->
                         <div class="bg-gray-50 px-6 py-3 border-t flex justify-end">
                             <button

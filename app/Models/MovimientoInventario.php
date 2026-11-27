@@ -16,6 +16,7 @@ class MovimientoInventario extends Model
         'insumo_id',
         'usuario_id',
         'compra_id',
+        'recepcion_compra_id',
         'solicitud_id',
         'tipo',
         'cantidad',

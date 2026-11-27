@@ -21,6 +21,9 @@ class Compra extends Model
         'numero_documento',
         'fecha',
         'monto_total',
+        'monto_neto',
+        'monto_iva',
+        'descuento',
         'estado',
     ];
 
@@ -29,6 +32,9 @@ class Compra extends Model
         return [
             'fecha' => 'date',
             'monto_total' => 'decimal:2',
+            'monto_neto' => 'decimal:2',
+            'monto_iva' => 'decimal:2',
+            'descuento' => 'decimal:2',
         ];
     }
 
@@ -70,5 +76,10 @@ class Compra extends Model
     public function documentos(): MorphMany
     {
         return $this->morphMany(Documento::class, 'documentable');
+    }
+
+    public function recepciones(): HasMany
+    {
+        return $this->hasMany(RecepcionCompra::class);
     }
 }
