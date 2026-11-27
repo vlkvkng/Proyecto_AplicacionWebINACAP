@@ -129,6 +129,8 @@ class EquipoService
                 'subcategoria_id' => $subcategoriaId,
                 'etiqueta_impresa' => (bool) ($datos['etiqueta_impresa'] ?? false),
                 'compra_id' => $datos['compra_id'] ?? null,
+                'compra_detalle_id' => $datos['compra_detalle_id'] ?? null,
+                'recepcion_compra_id' => $datos['recepcion_compra_id'] ?? null,
                 'fotografia' => $rutaFoto,
                 'fecha_adquisicion' => $datos['fecha_adquisicion'] ?? now()->toDateString(),
             ]);
