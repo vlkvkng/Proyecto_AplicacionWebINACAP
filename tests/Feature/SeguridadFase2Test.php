@@ -34,6 +34,15 @@ class SeguridadFase2Test extends TestCase
         $this->assertStringContainsString('MAIL_ENCRYPTION=null', $contenido);
     }
 
+    public function test_plantilla_produccion_usa_scheme_smtp_para_puerto_587(): void
+    {
+        $contenido = file_get_contents(base_path('.env.production.example'));
+
+        $this->assertStringContainsString('MAIL_SCHEME=smtp', $contenido);
+        $this->assertStringContainsString('MAIL_PORT=587', $contenido);
+        $this->assertStringNotContainsString('MAIL_SCHEME=tls', $contenido);
+    }
+
     public function test_contenedores_no_publican_servicios_en_todas_las_interfaces(): void
     {
         $contenido = file_get_contents(base_path('docker-compose.yml'));
