@@ -260,6 +260,34 @@ class PanoleroMantenimientosFlujoTest extends TestCase
             ->assertDontSee('Gestionar Falla');
     }
 
+    public function test_falla_resuelta_permite_abrir_detalle_historico(): void
+    {
+        $this->actingAs($this->panolero);
+
+        $falla = Falla::create([
+            'equipo_id' => $this->equipo->id,
+            'ubicacion_id' => $this->ubicacion->id,
+            'reportada_por' => $this->panolero->id,
+            'atendida_por' => $this->panolero->id,
+            'descripcion' => 'Equipo revisado y reintegrado correctamente.',
+            'fecha_reporte' => now(),
+            'estado' => 'resuelta',
+        ]);
+
+        Volt::test('pages.mantenimientos.index')
+            ->call('cambiarPestana', 'fallas')
+            ->call('cambiarSubfiltroFallas', 'resueltas')
+            ->assertSee('Ver detalle')
+            ->call('verDetalleFalla', $falla->id)
+            ->assertSet('mostrarModalDetalleFalla', true)
+            ->assertSet('fallaDetalleId', $falla->id)
+            ->assertSee('Detalle de incidencia #INC-'.str_pad((string) $falla->id, 5, '0', STR_PAD_LEFT))
+            ->assertSee('Equipo revisado y reintegrado correctamente.')
+            ->call('cerrarDetalleFalla')
+            ->assertSet('mostrarModalDetalleFalla', false)
+            ->assertSet('fallaDetalleId', null);
+    }
+
     public function test_menu_activos_muestra_titulos_simplificados(): void
     {
         $this->actingAs($this->panolero);

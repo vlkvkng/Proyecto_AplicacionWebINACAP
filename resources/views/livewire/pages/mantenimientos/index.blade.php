@@ -70,6 +70,9 @@ new #[Layout('layouts.app')] class extends Component
     public string $fallaNuevoEstado = 'resuelta';
     public string $fallaObservaciones = '';
 
+    public bool $mostrarModalDetalleFalla = false;
+    public ?int $fallaDetalleId = null;
+
     public function mount(): void
     {
         Gate::authorize('viewAny', Mantenimiento::class);
@@ -613,6 +616,38 @@ new #[Layout('layouts.app')] class extends Component
         session()->flash('mensaje', $msg);
     }
 
+    public function verDetalleFalla(int $id): void
+    {
+        $falla = Falla::findOrFail($id);
+        Gate::authorize('view', $falla);
+
+        $this->fallaDetalleId = $falla->id;
+        $this->mostrarModalDetalleFalla = true;
+    }
+
+    public function cerrarDetalleFalla(): void
+    {
+        $this->reset(['mostrarModalDetalleFalla', 'fallaDetalleId']);
+    }
+
+    public function fallaDetalle(): ?Falla
+    {
+        if (! $this->fallaDetalleId) {
+            return null;
+        }
+
+        return Falla::with([
+            'equipo.ubicacion',
+            'insumo.ubicacion',
+            'ubicacion',
+            'reportador',
+            'atendedor',
+            'bajasReemplazos',
+            'documentos',
+            'mantenimientos' => fn ($q) => $q->latest('fecha_realizada'),
+        ])->find($this->fallaDetalleId);
+    }
+
     public function descargarDocumento(int $documentoId)
     {
         $documento = Documento::findOrFail($documentoId);
@@ -1072,6 +1107,13 @@ new #[Layout('layouts.app')] class extends Component
                                                 {{ $esPdf ? 'Ver PDF' : 'Ver Adjunto' }}
                                             </a>
                                         @endif
+                                        @if(in_array($f->estado, ['resuelta', 'derivada_a_baja'], true))
+                                            @can('view', $f)
+                                                <button wire:click="verDetalleFalla({{ $f->id }})" class="inline-flex items-center text-xs font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded border border-slate-200 transition" title="Ver ficha histórica de la incidencia">
+                                                    Ver detalle
+                                                </button>
+                                            @endcan
+                                        @endif
                                         @if(Auth::user()->rol !== 'docente')
                                             @if($f->estado === 'reportada')
                                                 <button wire:click="recepcionarFalla({{ $f->id }})" class="inline-flex items-center text-xs font-medium text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded border border-blue-200 transition" title="Recepcionar recurso en pañol e iniciar diagnóstico">
@@ -1494,5 +1536,115 @@ new #[Layout('layouts.app')] class extends Component
                 </div>
             </div>
         </div>
+    @endif
+
+    @if($mostrarModalDetalleFalla)
+        @php($detalle = $this->fallaDetalle())
+        @if($detalle)
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 p-4 overflow-y-auto">
+                <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+                    <div class="flex justify-between items-start border-b pb-3 gap-4">
+                        <div>
+                            <h3 class="text-lg font-bold text-gray-900">Detalle de incidencia #INC-{{ str_pad((string) $detalle->id, 5, '0', STR_PAD_LEFT) }}</h3>
+                            <p class="text-xs text-gray-500 mt-1">Reportada el {{ $detalle->fecha_reporte?->format('d/m/Y H:i') }}</p>
+                        </div>
+                        <button wire:click="cerrarDetalleFalla" class="text-gray-400 hover:text-gray-600 text-2xl leading-none" aria-label="Cerrar detalle">&times;</button>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                        <div class="bg-gray-50 rounded-md border border-gray-200 p-3">
+                            <p class="text-xs font-semibold text-gray-500 uppercase">Estado actual</p>
+                            <p class="font-medium text-gray-900 mt-1">{{ str_replace('_', ' ', ucfirst($detalle->estado)) }}</p>
+                        </div>
+                        <div class="bg-gray-50 rounded-md border border-gray-200 p-3">
+                            <p class="text-xs font-semibold text-gray-500 uppercase">Recurso afectado</p>
+                            <p class="font-medium text-gray-900 mt-1">{{ $detalle->equipo?->nombre ?? $detalle->insumo?->nombre ?? 'No registrado' }}</p>
+                        </div>
+                        <div class="bg-gray-50 rounded-md border border-gray-200 p-3">
+                            <p class="text-xs font-semibold text-gray-500 uppercase">Ubicación</p>
+                            <p class="font-medium text-gray-900 mt-1">{{ $detalle->ubicacion?->nombre ?? $detalle->equipo?->ubicacion?->nombre ?? $detalle->insumo?->ubicacion?->nombre ?? 'No registrada' }}</p>
+                        </div>
+                        <div class="bg-gray-50 rounded-md border border-gray-200 p-3">
+                            <p class="text-xs font-semibold text-gray-500 uppercase">Reportada por</p>
+                            <p class="font-medium text-gray-900 mt-1">{{ $detalle->reportador?->name ?? 'No registrado' }}</p>
+                        </div>
+                        <div class="bg-gray-50 rounded-md border border-gray-200 p-3">
+                            <p class="text-xs font-semibold text-gray-500 uppercase">Atendida por</p>
+                            <p class="font-medium text-gray-900 mt-1">{{ $detalle->atendedor?->name ?? 'Sin atención registrada' }}</p>
+                        </div>
+                        <div class="bg-gray-50 rounded-md border border-gray-200 p-3">
+                            <p class="text-xs font-semibold text-gray-500 uppercase">Destino informado</p>
+                            <p class="font-medium text-gray-900 mt-1">{{ trim(($detalle->edificio_destino ?? '') . ' ' . ($detalle->espacio_destino ?? '')) ?: 'No registrado' }}</p>
+                        </div>
+                    </div>
+
+                    <div>
+                        <p class="text-xs font-semibold text-gray-700 uppercase mb-1">Descripción de la falla</p>
+                        <p class="text-sm text-gray-800 whitespace-pre-line bg-white border border-gray-200 rounded-md p-3">{{ $detalle->descripcion }}</p>
+                    </div>
+
+                    @if($detalle->mantenimientos->isNotEmpty())
+                        <div>
+                            <p class="text-xs font-semibold text-gray-700 uppercase mb-2">Intervenciones técnicas</p>
+                            <div class="space-y-2">
+                                @foreach($detalle->mantenimientos as $mantenimiento)
+                                    <div class="border border-gray-200 rounded-md p-3">
+                                        <div class="flex flex-wrap items-center justify-between gap-2">
+                                            <p class="text-sm font-medium text-gray-900">{{ $mantenimiento->subtipo }} · {{ str_replace('_', ' ', ucfirst($mantenimiento->estado)) }}</p>
+                                            <p class="text-xs text-gray-500">{{ $mantenimiento->fecha_realizada?->format('d/m/Y') ?? $mantenimiento->fecha_programada?->format('d/m/Y') }}</p>
+                                        </div>
+                                        @if($mantenimiento->observaciones)
+                                            <p class="text-sm text-gray-700 mt-2 whitespace-pre-line">{{ $mantenimiento->observaciones }}</p>
+                                        @endif
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
+
+                    @if($detalle->bajasReemplazos->isNotEmpty())
+                        <div>
+                            <p class="text-xs font-semibold text-gray-700 uppercase mb-2">Propuestas de baja / reemplazo</p>
+                            <div class="space-y-2">
+                                @foreach($detalle->bajasReemplazos as $baja)
+                                    <div class="border border-gray-200 rounded-md p-3">
+                                        <div class="flex flex-wrap items-center justify-between gap-2">
+                                            <p class="text-sm font-medium text-gray-900">{{ str_replace('_', ' ', ucfirst($baja->tipo)) }} · {{ str_replace('_', ' ', ucfirst($baja->estado)) }}</p>
+                                            <p class="text-xs text-gray-500">{{ $baja->fecha?->format('d/m/Y') }}</p>
+                                        </div>
+                                        @if($baja->motivo)
+                                            <p class="text-sm text-gray-700 mt-2">{{ $baja->motivo }}</p>
+                                        @endif
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
+
+                    <div>
+                        <p class="text-xs font-semibold text-gray-700 uppercase mb-2">Documentos adjuntos</p>
+                        @if($detalle->documentos->isNotEmpty())
+                            <ul class="space-y-2">
+                                @foreach($detalle->documentos as $documento)
+                                    <li class="flex items-center justify-between gap-3 border border-gray-200 rounded-md p-3">
+                                        <div>
+                                            <p class="text-sm font-medium text-gray-900">{{ $documento->nombreDescarga() }}</p>
+                                            <p class="text-xs text-gray-500">{{ str_replace('_', ' ', ucfirst($documento->tipo)) }}</p>
+                                        </div>
+                                        <a href="{{ $documento->url() }}" target="_blank" rel="noopener" class="text-xs font-medium text-blue-700 hover:text-blue-900">Abrir</a>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        @else
+                            <p class="text-sm text-gray-500 border border-dashed border-gray-300 rounded-md p-3">No hay documentos adjuntos para esta incidencia.</p>
+                        @endif
+                    </div>
+
+                    <div class="flex justify-end border-t pt-4">
+                        <button wire:click="cerrarDetalleFalla" type="button" class="px-4 py-2 text-sm bg-slate-800 hover:bg-slate-900 text-white font-medium rounded-md">Cerrar</button>
+                    </div>
+                </div>
+            </div>
+        @endif
     @endif
 </div>
