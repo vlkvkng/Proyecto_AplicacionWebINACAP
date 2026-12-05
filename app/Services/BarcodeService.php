@@ -8,6 +8,12 @@ use InvalidArgumentException;
 
 class BarcodeService
 {
+    public const ANCHO_ETIQUETA_MM = 50;
+
+    public const ALTO_ETIQUETA_MM = 30;
+
+    public const MAX_ETIQUETAS_LOTE = 100;
+
     /**
      * Code 128 patterns (widths of bars and spaces) for symbols 0..106.
      * Each pattern has 6 widths summing to 11 (stop symbol 106 has 7 widths summing to 13).
@@ -82,7 +88,7 @@ class BarcodeService
     /**
      * Genera un SVG lineal de código de barras CODE128.
      */
-    public function generarSvg(string $texto, int $altura = 60, int $anchoModulo = 2): string
+    public function generarSvg(string $texto, int $altura = 60, int $anchoModulo = 2, bool $fluido = false): string
     {
         $modulos = $this->codificarCode128B($texto);
         $totalModulos = strlen($modulos);
@@ -108,8 +114,12 @@ class BarcodeService
             }
         }
 
+        $dimensionesAttr = $fluido
+            ? 'width="100%" height="100%" style="display:block;"'
+            : "width=\"{$anchoTotal}\" height=\"{$altura}\"";
+
         return <<<SVG
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {$anchoTotal} {$altura}" width="{$anchoTotal}" height="{$altura}" shape-rendering="crispEdges">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {$anchoTotal} {$altura}" {$dimensionesAttr} preserveAspectRatio="none" shape-rendering="crispEdges">
     <rect width="100%" height="100%" fill="#ffffff"/>
     {$rectangulos}
 </svg>
@@ -117,7 +127,7 @@ SVG;
     }
 
     /**
-     * Genera una etiqueta completa lista para imprimir con el formato institucional descriptivo.
+     * Genera una etiqueta compacta horizontal de 50 mm × 30 mm lista para imprimir.
      *
      * @param  array{codigo: string, nombre: string, institucion?: string, carrera?: string|null, subtitulo?: string|null, ubicacion?: string|null}  $datos
      */
@@ -126,37 +136,27 @@ SVG;
         $codigo = htmlspecialchars($datos['codigo'], ENT_QUOTES, 'UTF-8');
         $nombre = htmlspecialchars($datos['nombre'], ENT_QUOTES, 'UTF-8');
         $institucion = htmlspecialchars($datos['institucion'] ?? 'INACAP · SEDE TEMUCO', ENT_QUOTES, 'UTF-8');
-        $carrera = isset($datos['carrera']) && trim($datos['carrera']) !== ''
-            ? htmlspecialchars($datos['carrera'], ENT_QUOTES, 'UTF-8')
-            : null;
-        $ubicacion = htmlspecialchars($datos['ubicacion'] ?? 'Pañol Área Informática', ENT_QUOTES, 'UTF-8');
-        $svg = $this->generarSvg($datos['codigo'], 50, 2);
-
-        $carreraHtml = $carrera ? "<div style=\"font-size:10px;font-weight:600;color:#475569;margin-bottom:4px;\">{$carrera}</div>" : '';
+        $svg = $this->generarSvg($datos['codigo'], 50, 1, true);
+        $ancho = self::ANCHO_ETIQUETA_MM;
+        $alto = self::ALTO_ETIQUETA_MM;
 
         return <<<HTML
-<div class="etiqueta-institucional" style="display:inline-block;border:2px solid #b91c1c;padding:12px 16px;border-radius:6px;background:#ffffff;font-family:Arial,sans-serif;max-width:320px;text-align:center;box-sizing:border-box;margin:6px;">
-    <div style="font-size:11px;font-weight:bold;color:#b91c1c;letter-spacing:1px;text-transform:uppercase;margin-bottom:4px;">
+<div class="etiqueta-institucional" style="width:{$ancho}mm;height:{$alto}mm;box-sizing:border-box;overflow:hidden;padding:1.5mm 2mm;border:1px solid #b91c1c;border-radius:1.5mm;background:#ffffff;font-family:Arial,sans-serif;display:flex;flex-direction:column;justify-content:space-between;align-items:center;gap:0.5mm;text-align:center;">
+    <div class="etiqueta-institucion" style="width:100%;flex-shrink:0;font-size:6pt;line-height:1.1;font-weight:700;color:#b91c1c;letter-spacing:0.4px;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
         {$institucion}
     </div>
-    {$carreraHtml}
-    <div style="font-size:12px;font-weight:bold;color:#1e293b;line-height:1.2;margin-bottom:6px;min-height:28px;">
+    <div class="etiqueta-nombre" style="width:100%;max-height:5.6mm;font-size:6.5pt;line-height:1.15;font-weight:700;color:#0f172a;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;">
         {$nombre}
     </div>
-    <div style="display:flex;justify-content:center;margin-bottom:4px;">
+    <div class="etiqueta-barcode" style="width:100%;height:12mm;flex-shrink:0;display:flex;align-items:center;justify-content:center;overflow:hidden;">
         {$svg}
     </div>
-    <div style="font-size:13px;font-weight:bold;font-family:monospace;color:#0f172a;letter-spacing:2px;">
+    <div class="etiqueta-codigo" style="width:100%;flex-shrink:0;font-size:7.5pt;line-height:1.1;font-weight:700;font-family:monospace;color:#000000;letter-spacing:0.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
         *{$codigo}*
-    </div>
-    <div style="font-size:9px;color:#64748b;margin-top:4px;">
-        Ubicación: {$ubicacion}
     </div>
 </div>
 HTML;
     }
-
-    public const MAX_ETIQUETAS_LOTE = 100;
 
     /**
      * Genera un lote de hasta 100 etiquetas optimizado para impresión.
@@ -175,7 +175,7 @@ HTML;
         }
 
         $inicio = microtime(true);
-        $htmlLote = '<div class="contenedor-lote-etiquetas" style="display:flex;flex-wrap:wrap;gap:8px;padding:16px;">';
+        $htmlLote = '<div class="contenedor-lote-etiquetas" style="display:flex;flex-wrap:wrap;gap:3mm;padding:4mm;">';
 
         foreach ($itemsValidos as $item) {
             $htmlLote .= $this->generarEtiquetaHtml($item);

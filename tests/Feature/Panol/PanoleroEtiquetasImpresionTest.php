@@ -122,10 +122,57 @@ class PanoleroEtiquetasImpresionTest extends TestCase
         $response = $this->get(route('panol.etiquetas'));
         $response->assertOk();
 
-        // Reglas de CSS @media print requeridas
+        // Reglas de CSS @media print para etiquetadora horizontal 50mm x 30mm
         $response->assertSee('@media print', false);
         $response->assertSee('#seccion-impresion-etiquetas', false);
-        $response->assertSee('visibility: hidden !important', false);
-        $response->assertSee('visibility: visible !important', false);
+        $response->assertSee('display: none !important', false);
+        $response->assertSee('size: 50mm 30mm', false);
+        $response->assertSee('width: 50mm !important', false);
+        $response->assertSee('max-width: 50mm !important', false);
+        $response->assertSee(':has(#seccion-impresion-etiquetas)', false);
+        $response->assertSee('height: 30mm !important', false);
+        $response->assertSee('break-after: page !important', false);
+    }
+
+    public function test_etiqueta_generada_usa_dimensiones_horizontales_50x30mm_y_svg_fluido(): void
+    {
+        $this->actingAs($this->panolero);
+
+        $component = Volt::test('pages.etiquetas.index')
+            ->set('seleccionadosEquipos', [$this->equipo->id])
+            ->call('generarLote');
+
+        $html = $component->get('htmlLote');
+        $this->assertIsString($html);
+        $this->assertStringContainsString('width:50mm;height:30mm', $html);
+        $this->assertStringContainsString('preserveAspectRatio="none"', $html);
+        $this->assertStringContainsString('width="100%" height="100%"', $html);
+        $this->assertStringContainsString('*EQ-TEL-001*', $html);
+        $this->assertStringNotContainsString('Ubicación:', $html);
+    }
+
+    public function test_selector_modo_impresion_cambia_reglas_entre_etiquetadora_y_hoja_bond(): void
+    {
+        $this->actingAs($this->panolero);
+
+        $component = Volt::test('pages.etiquetas.index')
+            ->set('seleccionadosEquipos', [$this->equipo->id])
+            ->call('generarLote');
+
+        $component->assertSet('modoImpresion', 'etiquetadora')
+            ->assertSee('size: 50mm 30mm', false)
+            ->assertSee('border: none !important', false);
+
+        $component->set('modoImpresion', 'hoja')
+            ->assertSet('modoImpresion', 'hoja')
+            ->assertSee('size: auto', false)
+            ->assertSee('margin: 8mm', false)
+            ->assertSee('0.25mm dashed', false)
+            ->assertSee('width: 50mm !important', false)
+            ->assertSee('height: 30mm !important', false);
+
+        // Un valor inválido vuelve al modo seguro por defecto (etiquetadora)
+        $component->set('modoImpresion', 'formato_invalido')
+            ->assertSet('modoImpresion', 'etiquetadora');
     }
 }
