@@ -10,6 +10,7 @@ use App\Models\Carrera;
 use App\Models\Cotizacion;
 use App\Models\Documento;
 use App\Models\EnvioCotizacion;
+use App\Models\Mantenimiento;
 use App\Models\Proveedor;
 use App\Models\SolicitudCotizacion;
 use App\Models\User;
@@ -33,7 +34,9 @@ class CotizacionService
      *
      * @param array{
      *     carrera_id: int,
-     *     descripcion: string
+     *     descripcion: string,
+     *     tipo?: 'insumos'|'equipos'|'mantenimiento',
+     *     mantenimientos_ids?: int[]
      * } $datos
      */
     public function crearSolicitudCotizacion(array $datos, User $usuario): SolicitudCotizacion
@@ -50,13 +53,51 @@ class CotizacionService
             ]);
         }
 
-        return SolicitudCotizacion::create([
-            'carrera_id' => $datos['carrera_id'],
-            'creada_por' => $usuario->id,
-            'descripcion' => trim($datos['descripcion']),
-            'estado' => 'borrador',
-            'fecha_creacion' => now(),
-        ]);
+        $tipo = (string) ($datos['tipo'] ?? 'insumos');
+        if (! array_key_exists($tipo, SolicitudCotizacion::TIPOS)) {
+            throw ValidationException::withMessages([
+                'tipo' => 'El tipo de solicitud debe ser insumos, equipos o mantenimiento.',
+            ]);
+        }
+
+        $mantenimientosIds = array_values(array_unique(array_filter(
+            array_map('intval', $datos['mantenimientos_ids'] ?? [])
+        )));
+
+        if ($mantenimientosIds !== [] && $tipo !== 'mantenimiento') {
+            throw ValidationException::withMessages([
+                'mantenimientos_ids' => 'Solo las solicitudes de mantenimiento pueden vincular órdenes de mantenimiento.',
+            ]);
+        }
+
+        if ($mantenimientosIds !== []) {
+            $validos = Mantenimiento::whereIn('id', $mantenimientosIds)
+                ->whereIn('estado', ['programado', 'vencido'])
+                ->count();
+
+            if ($validos !== count($mantenimientosIds)) {
+                throw ValidationException::withMessages([
+                    'mantenimientos_ids' => 'Los mantenimientos seleccionados deben existir y estar programados o vencidos.',
+                ]);
+            }
+        }
+
+        return DB::transaction(function () use ($datos, $usuario, $tipo, $mantenimientosIds) {
+            $solicitud = SolicitudCotizacion::create([
+                'carrera_id' => $datos['carrera_id'],
+                'creada_por' => $usuario->id,
+                'tipo' => $tipo,
+                'descripcion' => trim($datos['descripcion']),
+                'estado' => 'borrador',
+                'fecha_creacion' => now(),
+            ]);
+
+            if ($mantenimientosIds !== []) {
+                $solicitud->mantenimientos()->sync($mantenimientosIds);
+            }
+
+            return $solicitud->load('mantenimientos.equipo');
+        });
     }
 
     /**
@@ -67,6 +108,12 @@ class CotizacionService
      */
     public function despacharSolicitudProveedores(SolicitudCotizacion $solicitud, array $proveedoresIds): array
     {
+        if (in_array($solicitud->estado, ['adjudicada', 'cancelada'], true)) {
+            throw ValidationException::withMessages([
+                'proveedores' => 'No es posible despachar una solicitud que ya fue adjudicada o cancelada.',
+            ]);
+        }
+
         if (empty($proveedoresIds)) {
             throw ValidationException::withMessages([
                 'proveedores' => 'Debe seleccionar al menos un proveedor para emitir la solicitud de cotización.',
@@ -80,16 +127,21 @@ class CotizacionService
             ]);
         }
 
-        if ($proveedores->contains(fn (Proveedor $p): bool => ! in_array($p->tipo, ['insumos', 'ambos'], true))) {
+        $rubrosPermitidos = $solicitud->rubrosProveedorPermitidos();
+        if ($proveedores->contains(fn (Proveedor $p): bool => ! in_array($p->tipo, $rubrosPermitidos, true))) {
             throw ValidationException::withMessages([
-                'proveedores' => 'Solo se pueden notificar proveedores de rubro Insumos o Ambos rubros.',
+                'proveedores' => $solicitud->esMantenimiento()
+                    ? 'Solo se pueden notificar proveedores de rubro Mantenimiento o Ambos rubros.'
+                    : 'Solo se pueden notificar proveedores de rubro Insumos o Ambos rubros.',
             ]);
         }
 
         $enviosCreados = [];
 
         DB::transaction(function () use ($solicitud, $proveedores, &$enviosCreados) {
-            $solicitud->update(['estado' => 'enviada']);
+            if ($solicitud->estado === 'borrador') {
+                $solicitud->update(['estado' => 'enviada']);
+            }
 
             foreach ($proveedores as $proveedor) {
                 /** @var EnvioCotizacion $envio */
@@ -148,7 +200,10 @@ class CotizacionService
         float $montoTotal,
         string $fechaRecepcion,
         ?UploadedFile $archivo = null,
-        ?User $subidoPor = null
+        ?User $subidoPor = null,
+        ?int $plazoEntregaDias = null,
+        ?int $garantiaMeses = null,
+        ?string $observaciones = null
     ): Cotizacion {
         if ($archivo) {
             ArchivoSeguro::validar(
@@ -163,9 +218,24 @@ class CotizacionService
             throw new InvalidArgumentException('El monto total ofertado en la cotización debe ser superior a cero.');
         }
 
-        if (! $proveedor->activo || ! in_array($proveedor->tipo, ['insumos', 'ambos'], true)) {
+        if ($plazoEntregaDias !== null && $plazoEntregaDias < 1) {
             throw ValidationException::withMessages([
-                'proveedorCotizacionId' => 'Solo se pueden registrar cotizaciones de proveedores activos de rubro Insumos o Ambos rubros.',
+                'plazoEntregaDias' => 'El plazo estimado debe ser de al menos 1 día.',
+            ]);
+        }
+
+        if ($garantiaMeses !== null && $garantiaMeses < 0) {
+            throw ValidationException::withMessages([
+                'garantiaMeses' => 'Los meses de garantía no pueden ser negativos.',
+            ]);
+        }
+
+        $rubrosPermitidos = $solicitud->rubrosProveedorPermitidos();
+        if (! $proveedor->activo || ! in_array($proveedor->tipo, $rubrosPermitidos, true)) {
+            throw ValidationException::withMessages([
+                'proveedorCotizacionId' => $solicitud->esMantenimiento()
+                    ? 'Solo se pueden registrar cotizaciones de proveedores activos de rubro Mantenimiento o Ambos rubros.'
+                    : 'Solo se pueden registrar cotizaciones de proveedores activos de rubro Insumos o Ambos rubros.',
             ]);
         }
 
@@ -175,18 +245,27 @@ class CotizacionService
             ]);
         }
 
+        if (in_array($solicitud->estado, ['adjudicada', 'cancelada'], true)) {
+            throw ValidationException::withMessages([
+                'proveedorCotizacionId' => 'No es posible registrar propuestas en una solicitud ya adjudicada o cancelada.',
+            ]);
+        }
+
         if ($solicitud->envios()->exists() && ! $solicitud->envios()->where('proveedor_id', $proveedor->id)->exists()) {
             throw ValidationException::withMessages([
                 'proveedorCotizacionId' => 'El proveedor seleccionado no forma parte de los proveedores notificados en esta solicitud.',
             ]);
         }
 
-        return DB::transaction(function () use ($solicitud, $proveedor, $montoTotal, $fechaRecepcion, $archivo, $subidoPor) {
+        return DB::transaction(function () use ($solicitud, $proveedor, $montoTotal, $fechaRecepcion, $archivo, $subidoPor, $plazoEntregaDias, $garantiaMeses, $observaciones) {
             $cotizacion = Cotizacion::create([
                 'solicitud_cotizacion_id' => $solicitud->id,
                 'proveedor_id' => $proveedor->id,
                 'monto_total' => $montoTotal,
                 'fecha_recepcion' => $fechaRecepcion,
+                'plazo_entrega_dias' => $plazoEntregaDias,
+                'garantia_meses' => $garantiaMeses,
+                'observaciones' => $observaciones !== null && trim($observaciones) !== '' ? trim($observaciones) : null,
             ]);
 
             // Si la solicitud estaba en estado enviada, pasa a en_evaluacion
@@ -223,7 +302,7 @@ class CotizacionService
         bool $excepcionAutorizada = false,
         ?string $justificacion = null
     ): Adjudicacion {
-        // Validación 1: Una cotización solo puede adjudicarse una vez
+        // Validación 1: Una cotización o solicitud solo puede adjudicarse una vez
         if (Adjudicacion::where('cotizacion_id', $cotizacion->id)->exists()) {
             throw ValidationException::withMessages([
                 'cotizacion' => 'Esta propuesta de cotización ya fue adjudicada previamente.',
@@ -231,6 +310,12 @@ class CotizacionService
         }
 
         $solicitud = $cotizacion->solicitudCotizacion;
+        if ($solicitud->estado === 'adjudicada') {
+            throw ValidationException::withMessages([
+                'cotizacion' => 'Esta solicitud de cotización ya fue adjudicada.',
+            ]);
+        }
+
         $totalPropuestas = $solicitud->cotizaciones()->count();
 
         // Validación 2: Regla de Negocio KPI-08 / CP-18 (Mínimo 2 a 3 cotizaciones o excepción justificada)
@@ -258,6 +343,15 @@ class CotizacionService
         }
 
         return DB::transaction(function () use ($cotizacion, $solicitud, $administrador, $excepcionAutorizada, $justificacion) {
+            /** @var SolicitudCotizacion $solicitudBloqueada */
+            $solicitudBloqueada = SolicitudCotizacion::whereKey($solicitud->id)->lockForUpdate()->firstOrFail();
+
+            if ($solicitudBloqueada->estado === 'adjudicada' || Adjudicacion::where('cotizacion_id', $cotizacion->id)->exists()) {
+                throw ValidationException::withMessages([
+                    'cotizacion' => 'Esta solicitud de cotización ya fue adjudicada.',
+                ]);
+            }
+
             $adjudicacion = Adjudicacion::create([
                 'cotizacion_id' => $cotizacion->id,
                 'adjudicada_por' => $administrador->id,
@@ -265,22 +359,46 @@ class CotizacionService
                 'justificacion' => $excepcionAutorizada ? trim($justificacion) : null,
             ]);
 
-            $solicitud->update(['estado' => 'adjudicada']);
+            $solicitudBloqueada->update(['estado' => 'adjudicada']);
+
+            if ($solicitudBloqueada->esMantenimiento()) {
+                $mantenimientosIds = $solicitudBloqueada->mantenimientos()->pluck('mantenimientos.id')->all();
+                if ($mantenimientosIds !== []) {
+                    Mantenimiento::whereIn('id', $mantenimientosIds)
+                        ->whereIn('estado', ['programado', 'vencido'])
+                        ->lockForUpdate()
+                        ->get()
+                        ->each(fn (Mantenimiento $mant) => $mant->update([
+                            'proveedor_id' => $cotizacion->proveedor_id,
+                        ]));
+                }
+            }
 
             return $adjudicacion->load('cotizacion.proveedor', 'adjudicador');
         });
     }
 
     /**
-     * Lista solicitudes de cotización para una carrera o general.
+     * Lista solicitudes de cotización por carrera y/o tipo.
      */
-    public function listarSolicitudes(?int $carreraId = null): Collection
+    public function listarSolicitudes(?int $carreraId = null, ?string $tipo = null): Collection
     {
-        $query = SolicitudCotizacion::with(['carrera', 'creador', 'cotizaciones.proveedor', 'envios.proveedor'])
-            ->latest('fecha_creacion');
+        $query = SolicitudCotizacion::with([
+            'carrera',
+            'creador',
+            'cotizaciones.proveedor',
+            'cotizaciones.documentos',
+            'cotizaciones.adjudicacion.compra',
+            'envios.proveedor',
+            'mantenimientos.equipo',
+        ])->latest('fecha_creacion');
 
         if ($carreraId) {
             $query->where('carrera_id', $carreraId);
+        }
+
+        if ($tipo && array_key_exists($tipo, SolicitudCotizacion::TIPOS)) {
+            $query->where('tipo', $tipo);
         }
 
         return $query->get();

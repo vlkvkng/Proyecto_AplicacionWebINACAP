@@ -19,6 +19,9 @@ class Cotizacion extends Model
         'proveedor_id',
         'monto_total',
         'fecha_recepcion',
+        'plazo_entrega_dias',
+        'garantia_meses',
+        'observaciones',
     ];
 
     protected function casts(): array
@@ -26,6 +29,8 @@ class Cotizacion extends Model
         return [
             'monto_total' => 'decimal:2',
             'fecha_recepcion' => 'date',
+            'plazo_entrega_dias' => 'integer',
+            'garantia_meses' => 'integer',
         ];
     }
 

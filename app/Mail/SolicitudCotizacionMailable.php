@@ -21,13 +21,19 @@ class SolicitudCotizacionMailable extends Mailable
 
     public function envelope(): Envelope
     {
+        $prefijo = $this->solicitud->esMantenimiento()
+            ? 'Solicitud de Cotización de Mantenimiento'
+            : 'Solicitud de Cotización';
+
         return new Envelope(
-            subject: "Solicitud de Cotización #{$this->solicitud->id} - INACAP Sede Temuco",
+            subject: "{$prefijo} #{$this->solicitud->id} - INACAP Sede Temuco",
         );
     }
 
     public function content(): Content
     {
+        $this->solicitud->loadMissing(['carrera', 'mantenimientos.equipo']);
+
         return new Content(
             view: 'emails.solicitud_cotizacion',
         );

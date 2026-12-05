@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 class Mantenimiento extends Model
@@ -97,5 +98,15 @@ class Mantenimiento extends Model
     public function documentos(): MorphMany
     {
         return $this->morphMany(Documento::class, 'documentable');
+    }
+
+    public function solicitudesCotizacion(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            SolicitudCotizacion::class,
+            'mantenimiento_solicitud_cotizacion',
+            'mantenimiento_id',
+            'solicitud_cotizacion_id'
+        )->withTimestamps();
     }
 }
