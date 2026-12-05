@@ -40,10 +40,18 @@ new #[Layout('layouts.app')] class extends Component
     public array $itemsLote = [];
     /** @var array<int, int> */
     public array $idsEquiposLote = [];
+    public string $modoImpresion = 'etiquetadora';
 
     public function mount(): void
     {
         Gate::authorize('create', Equipo::class);
+    }
+
+    public function updatedModoImpresion(string $valor): void
+    {
+        if (! in_array($valor, ['etiquetadora', 'hoja'], true)) {
+            $this->modoImpresion = 'etiquetadora';
+        }
     }
 
     public function updatedFiltroCategoriaId(): void
@@ -460,47 +468,133 @@ new #[Layout('layouts.app')] class extends Component
     }
 }; ?>
 
-<div class="py-6" x-data x-on:imprimir-etiquetas-lote.window="window.print()">
-    <style>
+<div class="py-6 etiquetas-print-root" x-data x-on:imprimir-etiquetas-lote.window="window.print()">
+    <style wire:key="estilos-impresion-etiquetas-{{ $modoImpresion }}">
+        .etiqueta-barcode svg {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
         @media print {
-            body * {
-                visibility: hidden !important;
+            nav, header, footer, .no-print, a[href="#main-content"], [role="alert"].fixed {
+                display: none !important;
             }
-            #seccion-impresion-etiquetas,
-            #seccion-impresion-etiquetas * {
-                visibility: visible !important;
+            body > *:not(:has(#seccion-impresion-etiquetas)),
+            .etiquetas-print-container > *:not(:has(#seccion-impresion-etiquetas)),
+            .etiquetas-print-card > *:not(:has(#seccion-impresion-etiquetas)),
+            .etiquetas-print-panel > *:not(#seccion-impresion-etiquetas) {
+                display: none !important;
             }
+            html, body {
+                height: auto !important;
+                min-height: 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: visible !important;
+                background: #ffffff !important;
+                display: block !important;
+            }
+            body > div,
+            main#main-content,
+            .etiquetas-print-root,
+            .etiquetas-print-container,
+            .etiquetas-print-card,
+            .etiquetas-print-panel,
             #seccion-impresion-etiquetas {
-                position: absolute !important;
-                left: 0 !important;
-                top: 0 !important;
+                display: block !important;
+                height: auto !important;
+                min-height: 0 !important;
+                max-width: none !important;
                 width: 100% !important;
                 margin: 0 !important;
                 padding: 0 !important;
-                background: white !important;
                 border: none !important;
-            }
-            nav, header, footer, button, .no-print {
-                display: none !important;
-            }
-            @page {
-                size: auto;
-                margin: 4mm;
+                border-radius: 0 !important;
+                box-shadow: none !important;
+                background: #ffffff !important;
+                overflow: visible !important;
             }
             .etiqueta-institucional {
-                page-break-inside: avoid !important;
-                break-inside: avoid !important;
-                border-color: #000000 !important;
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
+                background: #ffffff !important;
+            }
+            .etiqueta-institucional > * {
+                min-width: 0 !important;
+                max-width: 100% !important;
             }
             .etiqueta-institucional * {
                 color: #000000 !important;
             }
+            @if($modoImpresion === 'hoja')
+                @page {
+                    size: auto;
+                    margin: 8mm;
+                }
+                .contenedor-lote-etiquetas {
+                    display: flex !important;
+                    flex-wrap: wrap !important;
+                    align-content: flex-start !important;
+                    gap: 2mm !important;
+                    padding: 0 !important;
+                    margin: 0 !important;
+                }
+                .etiqueta-institucional {
+                    width: 50mm !important;
+                    height: 30mm !important;
+                    margin: 0 !important;
+                    border: 0.25mm dashed #64748b !important;
+                    border-radius: 0 !important;
+                    break-inside: avoid !important;
+                    page-break-inside: avoid !important;
+                    break-after: auto !important;
+                    page-break-after: auto !important;
+                }
+            @else
+                @page {
+                    size: 50mm 30mm;
+                    margin: 0;
+                }
+                html, body,
+                body > div,
+                main#main-content,
+                .etiquetas-print-root,
+                .etiquetas-print-container,
+                .etiquetas-print-card,
+                .etiquetas-print-panel,
+                #seccion-impresion-etiquetas,
+                .contenedor-lote-etiquetas {
+                    width: 50mm !important;
+                    max-width: 50mm !important;
+                    min-width: 0 !important;
+                    overflow-x: hidden !important;
+                }
+                .contenedor-lote-etiquetas {
+                    display: block !important;
+                    padding: 0 !important;
+                    margin: 0 !important;
+                    gap: 0 !important;
+                }
+                .etiqueta-institucional {
+                    width: 50mm !important;
+                    height: 30mm !important;
+                    margin: 0 !important;
+                    border: none !important;
+                    border-radius: 0 !important;
+                    break-inside: avoid !important;
+                    page-break-inside: avoid !important;
+                    break-after: page !important;
+                    page-break-after: always !important;
+                }
+                .etiqueta-institucional:last-child {
+                    break-after: auto !important;
+                    page-break-after: auto !important;
+                }
+            @endif
         }
     </style>
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6 etiquetas-print-container">
         <!-- Encabezado -->
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-6 rounded-lg shadow-sm border border-gray-100 no-print">
             <div>
@@ -605,7 +699,7 @@ new #[Layout('layouts.app')] class extends Component
         </div>
 
         <!-- Sección 2: Generación de Lote de Etiquetas -->
-        <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-100 space-y-4">
+        <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-100 space-y-4 etiquetas-print-card">
             @php
                 $maxLote = \App\Services\BarcodeService::MAX_ETIQUETAS_LOTE;
                 $totalSeleccionados = $this->totalEtiquetasSeleccionadas();
@@ -630,7 +724,7 @@ new #[Layout('layouts.app')] class extends Component
                 </button>
             </div>
 
-            @error('lote') <div class="text-xs text-red-600 font-medium bg-red-50 p-2.5 rounded border border-red-200">{{ $message }}</div> @enderror
+            @error('lote') <div class="text-xs text-red-600 font-medium bg-red-50 p-2.5 rounded border border-red-200 no-print">{{ $message }}</div> @enderror
             @if($avisoSeleccionLote)
                 <div class="text-xs text-amber-800 font-medium bg-amber-50 p-2.5 rounded border border-amber-200 no-print">
                     {{ $avisoSeleccionLote }}
@@ -798,7 +892,7 @@ new #[Layout('layouts.app')] class extends Component
 
             <!-- Visualización del Lote y Botones de Impresión / Descarga -->
             @if($htmlLote)
-                <div class="border-t pt-4 space-y-3">
+                <div class="border-t pt-4 space-y-3 etiquetas-print-panel">
                     <div class="flex flex-wrap items-center justify-between bg-gray-50 p-3 rounded border border-gray-200 no-print gap-2">
                         <div class="text-xs text-gray-700">
                             Lote preparado: <span class="font-bold text-gray-900">{{ $totalGeneradas }}</span> etiqueta(s) generada(s)
@@ -806,7 +900,12 @@ new #[Layout('layouts.app')] class extends Component
                                 en <span class="font-mono text-gray-600">{{ $tiempoGeneracionMs }} ms</span>
                             @endif
                         </div>
-                        <div class="flex items-center gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <label for="modoImpresion" class="sr-only">Formato de impresión</label>
+                            <select id="modoImpresion" wire:model.live="modoImpresion" class="text-xs rounded border-gray-300 py-1.5 pr-7 focus:border-red-500 focus:ring-red-500 bg-white text-gray-800">
+                                <option value="etiquetadora">Etiquetadora 50×30 mm (1 por etiqueta)</option>
+                                <option value="hoja">Hoja Carta / Bond (varias de 50×30 mm)</option>
+                            </select>
                             <button wire:click="descargarTxtLote" class="text-xs bg-white hover:bg-gray-100 text-gray-800 font-medium px-3.5 py-2 rounded border border-gray-300 shadow-xs transition flex items-center gap-1.5">
                                 <svg class="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
                                 Descargar TXT
@@ -816,6 +915,14 @@ new #[Layout('layouts.app')] class extends Component
                                 Imprimir Etiquetas
                             </button>
                         </div>
+                    </div>
+
+                    <div class="text-[11px] text-gray-500 px-1 no-print">
+                        @if($modoImpresion === 'etiquetadora')
+                            Formato horizontal fijo de <strong class="text-gray-700">50 × 30 mm</strong> (1 etiqueta por página). En el diálogo de impresión seleccione <strong class="text-gray-700">Escala: 100%</strong> y <strong class="text-gray-700">Márgenes: Ninguno</strong>.
+                        @else
+                            Grilla de etiquetas fijas de <strong class="text-gray-700">50 × 30 mm</strong> con guías punteadas de corte. En el diálogo de impresión seleccione <strong class="text-gray-700">Escala: 100%</strong> para respetar las medidas reales.
+                        @endif
                     </div>
 
                     <div id="seccion-impresion-etiquetas" class="bg-gray-50 p-4 rounded border">

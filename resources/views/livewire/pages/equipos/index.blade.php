@@ -59,6 +59,8 @@ new #[Layout('layouts.app')] class extends Component
     public ?string $mensajeGuardadoModal = null;
     public ?int $ubicacion_id = null;
     public $fotografia = null;
+    public bool $eliminarFotografia = false;
+    public bool $heredarFotoReferencia = true;
 
     // Reporte de fallas
     public bool $mostrarModalFalla = false;
@@ -185,6 +187,7 @@ new #[Layout('layouts.app')] class extends Component
         }
         $this->resetErrorBag(['familiaSeleccionada', 'sufijoCodigoNuevo', 'codigo_barras', 'nombre', 'marca', 'modelo', 'numero_serie']);
         $this->mensajeGuardadoModal = null;
+        $this->heredarFotoReferencia = true;
 
         if ($val === '' || $val === '__nuevo__') {
             $this->tipoRegistro = $val === '__nuevo__' ? 'diferente' : 'igual';
@@ -206,6 +209,12 @@ new #[Layout('layouts.app')] class extends Component
             $this->codigo_barras = $familia['siguiente_codigo'];
             $this->sufijoCodigoNuevo = '';
         }
+    }
+
+    public function updatedFotografia(): void
+    {
+        $this->eliminarFotografia = false;
+        $this->resetErrorBag('fotografia');
     }
 
     public function updatedSufijoCodigoNuevo(): void
@@ -418,6 +427,8 @@ new #[Layout('layouts.app')] class extends Component
         $this->familiaSeleccionada = $this->familiasDisponibles()->isEmpty() ? '__nuevo__' : '';
         $this->tipoRegistro = $this->familiaSeleccionada === '__nuevo__' ? 'diferente' : 'igual';
         $this->fotografia = null;
+        $this->eliminarFotografia = false;
+        $this->heredarFotoReferencia = true;
         $this->reservado_clases = false;
         $this->reset(['nuevaMarca', 'nuevoModelo']);
         $this->mostrarModalCrear = true;
@@ -435,7 +446,8 @@ new #[Layout('layouts.app')] class extends Component
 
     public function cerrarModalEquipo(): void
     {
-        $this->reset(['mostrarModalCrear', 'equipoEditarId', 'tipoRegistro', 'codigo_barras', 'nombre', 'marca', 'modelo', 'numero_serie', 'familiaSeleccionada', 'sufijoCodigoNuevo', 'fotografia', 'reservado_clases', 'mensajeGuardadoModal', 'nuevaMarca', 'nuevoModelo']);
+        $this->reset(['mostrarModalCrear', 'equipoEditarId', 'tipoRegistro', 'codigo_barras', 'nombre', 'marca', 'modelo', 'numero_serie', 'familiaSeleccionada', 'sufijoCodigoNuevo', 'fotografia', 'eliminarFotografia', 'reservado_clases', 'mensajeGuardadoModal', 'nuevaMarca', 'nuevoModelo']);
+        $this->heredarFotoReferencia = true;
         $this->resetValidation();
     }
 
@@ -449,6 +461,31 @@ new #[Layout('layouts.app')] class extends Component
             $this->{$campo} = $equipo->{$campo};
         }
         $this->mostrarModalCrear = true;
+    }
+
+    public function equipoEditando(): ?Equipo
+    {
+        return $this->equipoEditarId ? Equipo::find($this->equipoEditarId) : null;
+    }
+
+    public function previewFotografiaUrl(): ?string
+    {
+        if (! $this->fotografia instanceof \Livewire\Features\SupportFileUploads\TemporaryUploadedFile) {
+            return null;
+        }
+
+        if (
+            ! $this->fotografia->isPreviewable()
+            || ! in_array(strtolower((string) $this->fotografia->getClientOriginalExtension()), ['jpg', 'jpeg', 'png', 'webp'], true)
+        ) {
+            return null;
+        }
+
+        try {
+            return $this->fotografia->temporaryUrl();
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     protected function validarFormularioEquipo(): void
@@ -477,6 +514,7 @@ new #[Layout('layouts.app')] class extends Component
             'subcategoria_id' => $this->subcategoria_id ? (int) $this->subcategoria_id : null,
             'ubicacion_id' => (int) $this->ubicacion_id,
             'fotografia' => $this->fotografia,
+            'eliminar_fotografia' => $this->eliminarFotografia,
             'reservado_clases' => $this->reservado_clases,
         ];
     }
@@ -527,7 +565,16 @@ new #[Layout('layouts.app')] class extends Component
         $this->validarFormularioEquipo();
 
         try {
-            $equipo = $equipoService->registrarEquipo(['codigo_barras' => $this->codigo_barras, ...$this->datosFichaEquipo()], Auth::user());
+            $datosRegistro = ['codigo_barras' => $this->codigo_barras, ...$this->datosFichaEquipo()];
+            if (
+                $this->fotografia === null
+                && $esEscenarioA
+                && $this->heredarFotoReferencia
+                && ! empty($familia['fotografia_referencia'])
+            ) {
+                $datosRegistro['fotografia'] = $familia['fotografia_referencia'];
+            }
+            $equipo = $equipoService->registrarEquipo($datosRegistro, Auth::user());
 
             if ($agregarOtro) {
                 $codigoBase = preg_replace('/-\d+$/', '', $equipo->codigo_barras) ?: $equipo->codigo_barras;
@@ -540,6 +587,7 @@ new #[Layout('layouts.app')] class extends Component
                 $this->codigo_barras = $equipoService->siguienteCorrelativoPorBase($codigoBase);
                 $this->numero_serie = '';
                 $this->fotografia = null;
+                $this->heredarFotoReferencia = true;
                 $this->resetErrorBag();
                 $this->mensajeGuardadoModal = "Unidad {$equipo->codigo_barras} guardada. Escanee el N° de Serie para el siguiente ({$this->codigo_barras}).";
 
@@ -775,12 +823,17 @@ new #[Layout('layouts.app')] class extends Component
                                                 {{ $eq->codigo_barras }}
                                             </td>
                                             <td class="px-6 py-4 font-medium text-gray-900">
-                                                {{ $eq->nombre }}
-                                                <div class="text-xs text-gray-500 font-normal">
-                                                    S/N: {{ $eq->numero_serie }}
-                                                    @if($eq->subcategoria)
-                                                        <span class="ml-1.5 inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium">{{ $eq->subcategoria->nombre }}</span>
-                                                    @endif
+                                                <div class="flex items-center gap-3">
+                                                    <x-equipo-foto-miniatura :equipo="$eq" tamano="md" />
+                                                    <div class="min-w-0">
+                                                        <div>{{ $eq->nombre }}</div>
+                                                        <div class="text-xs text-gray-500 font-normal">
+                                                            S/N: {{ $eq->numero_serie }}
+                                                            @if($eq->subcategoria)
+                                                                <span class="ml-1.5 inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium">{{ $eq->subcategoria->nombre }}</span>
+                                                            @endif
+                                                        </div>
+                                                    </div>
                                                 </div>
                                             </td>
                                             <td class="px-6 py-4 text-gray-600">
@@ -1034,10 +1087,80 @@ new #[Layout('layouts.app')] class extends Component
                         </div>
                     </div>
 
-                    <div>
-                        <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">Fotografía del Equipo</label>
-                        <input wire:model="fotografia" type="file" accept="image/*" class="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-medium file:bg-gray-100 file:text-gray-700 hover:file:bg-gray-200">
-                        @if($esEdicion)<p class="text-xs text-gray-500 mt-1">Si no seleccionas una nueva fotografía, se conserva la actual.</p>@endif
+                    <div class="space-y-2">
+                        <label class="block text-xs font-semibold text-gray-700 uppercase">Fotografía de Referencia del Equipo</label>
+                        @php
+                            $previewNueva = $this->previewFotografiaUrl();
+                            $equipoActual = $esEdicion ? $this->equipoEditando() : null;
+                            $familiaActual = $esEscenarioA ? $familiasModal->firstWhere('clave', $this->familiaSeleccionada) : null;
+                        @endphp
+
+                        @if($previewNueva)
+                            <div class="flex items-center justify-between gap-3 p-3 bg-emerald-50/60 border border-emerald-200 rounded-lg">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <img src="{{ $previewNueva }}" alt="Vista previa de fotografía" class="w-16 h-16 rounded-lg object-cover border border-emerald-300 bg-white shrink-0">
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-semibold text-emerald-900">Vista previa de la nueva fotografía</p>
+                                        <p class="text-[11px] text-emerald-700 truncate">{{ method_exists($fotografia, 'getClientOriginalName') ? $fotografia->getClientOriginalName() : 'Imagen seleccionada' }}</p>
+                                    </div>
+                                </div>
+                                <button type="button" wire:click="$set('fotografia', null)" class="text-xs font-medium text-red-700 hover:text-red-900 shrink-0">
+                                    Quitar selección
+                                </button>
+                            </div>
+                        @elseif($esEdicion && $equipoActual?->tieneFotografia() && ! $eliminarFotografia)
+                            <div class="flex items-center justify-between gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <x-equipo-foto-miniatura :equipo="$equipoActual" tamano="lg" />
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-semibold text-gray-800">Fotografía actual registrada</p>
+                                        <p class="text-[11px] text-gray-500">Haz clic en la miniatura para ampliarla o selecciona un nuevo archivo para reemplazarla.</p>
+                                    </div>
+                                </div>
+                                <button type="button" wire:click="$set('eliminarFotografia', true)" class="text-xs font-medium text-red-700 hover:text-red-900 shrink-0">
+                                    Quitar fotografía
+                                </button>
+                            </div>
+                        @elseif($esEdicion && $equipoActual?->tieneFotografia() && $eliminarFotografia)
+                            <div class="flex items-center justify-between gap-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs">
+                                <span class="text-amber-900 font-medium">La fotografía actual se quitará al guardar los cambios.</span>
+                                <button type="button" wire:click="$set('eliminarFotografia', false)" class="font-semibold text-gray-700 hover:text-gray-900 shrink-0">
+                                    Conservar actual
+                                </button>
+                            </div>
+                        @elseif($esEscenarioA && ! empty($familiaActual['fotografia_referencia_url']))
+                            @php
+                                $detalleRef = [
+                                    'url' => $familiaActual['fotografia_referencia_url'],
+                                    'nombre' => $familiaActual['nombre'],
+                                    'subtitulo' => trim(($familiaActual['marca'] ?? '').' '.($familiaActual['modelo'] ?? '')),
+                                    'codigo' => $familiaActual['codigo_base'] ?? '',
+                                    'serie' => '',
+                                ];
+                            @endphp
+                            <div class="flex items-start gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                                <button
+                                    type="button"
+                                    data-foto="{{ json_encode($detalleRef, JSON_THROW_ON_ERROR) }}"
+                                    x-on:click.stop.prevent="$dispatch('abrir-visor-foto', JSON.parse($el.dataset.foto))"
+                                    title="Ampliar fotografía de referencia del modelo"
+                                    class="shrink-0 w-16 h-16 rounded-lg overflow-hidden border border-gray-200 bg-white hover:border-red-500 transition"
+                                >
+                                    <img src="{{ $familiaActual['fotografia_referencia_url'] }}" alt="Foto de referencia de {{ $familiaActual['nombre'] }}" class="w-full h-full object-cover">
+                                </button>
+                                <div class="space-y-1.5 min-w-0">
+                                    <p class="text-xs font-semibold text-gray-800">Foto de referencia disponible para este modelo</p>
+                                    <label class="flex items-center gap-2 text-xs text-gray-700 cursor-pointer">
+                                        <input wire:model="heredarFotoReferencia" type="checkbox" class="rounded border-gray-300 text-red-700">
+                                        <span>Usar esta fotografía de referencia si no subes otra</span>
+                                    </label>
+                                </div>
+                            </div>
+                        @endif
+
+                        <input wire:model="fotografia" type="file" accept="image/jpeg,image/png,image/webp" class="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-medium file:bg-gray-100 file:text-gray-700 hover:file:bg-gray-200">
+                        <div wire:loading wire:target="fotografia" class="text-xs text-gray-500">Cargando vista previa...</div>
+                        <p class="text-xs text-gray-500">Formatos permitidos: JPG, PNG o WEBP (máx. 5 MB).</p>
                         @error('fotografia') <span class="text-xs text-red-600 font-medium">{{ $message }}</span> @enderror
                     </div>
                     @endif
@@ -1098,40 +1221,47 @@ new #[Layout('layouts.app')] class extends Component
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 p-4">
             <div class="bg-white rounded-lg shadow-xl max-w-4xl w-full p-6 space-y-6 max-h-[90vh] overflow-y-auto">
                 <!-- Cabecera de la Hoja de Vida -->
-                <div class="flex justify-between items-start border-b pb-4">
-                    <div>
-                        <div class="text-xs uppercase font-semibold text-gray-500 tracking-wider">Hoja de Vida de Mantenimiento</div>
-                        <h2 class="text-2xl font-bold text-gray-900 mt-0.5">{{ $eqHv?->nombre ?? 'Activo Tecnológico' }}</h2>
-                        <div class="flex flex-wrap items-center gap-x-6 gap-y-2 mt-2 text-xs text-gray-600">
-                            <div>
-                                <span class="font-semibold text-gray-500">Código:</span>
-                                <span class="font-mono font-medium text-gray-900 ml-1">{{ $eqHv?->codigo_barras }}</span>
+                <div class="flex justify-between items-start gap-4 border-b pb-4">
+                    <div class="flex items-start gap-4 min-w-0">
+                        @if($eqHv)
+                            <div class="mt-1 shrink-0">
+                                <x-equipo-foto-miniatura :equipo="$eqHv" tamano="lg" />
                             </div>
-                            <div>
-                                <span class="font-semibold text-gray-500">Serie:</span>
-                                <span class="text-gray-900 ml-1">{{ $eqHv?->numero_serie }}</span>
-                            </div>
-                            <div>
-                                <span class="font-semibold text-gray-500">Ubicación:</span>
-                                <span class="text-gray-900 ml-1">{{ $eqHv?->ubicacion?->nombre }}</span>
-                            </div>
-                            <div>
-                                <span class="font-semibold text-gray-500">Categoría:</span>
-                                <span class="text-gray-900 ml-1">{{ $eqHv?->categoria?->nombre ?? 'General' }}</span>
-                            </div>
-                            <div>
-                                <span class="font-semibold text-gray-500">Criticidad:</span>
-                                @if($eqHv?->criticidad === 'alta')
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 ml-1">Alta</span>
-                                @elseif($eqHv?->criticidad === 'media')
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800 ml-1">Media</span>
-                                @else
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 ml-1">Baja</span>
-                                @endif
-                            </div>
-                            <div class="flex items-center">
-                                <span class="font-semibold text-gray-500 mr-1.5">Estado:</span>
-                                <x-status-badge :estado="$eqHv?->estado" />
+                        @endif
+                        <div class="min-w-0">
+                            <div class="text-xs uppercase font-semibold text-gray-500 tracking-wider">Hoja de Vida de Mantenimiento</div>
+                            <h2 class="text-2xl font-bold text-gray-900 mt-0.5">{{ $eqHv?->nombre ?? 'Activo Tecnológico' }}</h2>
+                            <div class="flex flex-wrap items-center gap-x-6 gap-y-2 mt-2 text-xs text-gray-600">
+                                <div>
+                                    <span class="font-semibold text-gray-500">Código:</span>
+                                    <span class="font-mono font-medium text-gray-900 ml-1">{{ $eqHv?->codigo_barras }}</span>
+                                </div>
+                                <div>
+                                    <span class="font-semibold text-gray-500">Serie:</span>
+                                    <span class="text-gray-900 ml-1">{{ $eqHv?->numero_serie }}</span>
+                                </div>
+                                <div>
+                                    <span class="font-semibold text-gray-500">Ubicación:</span>
+                                    <span class="text-gray-900 ml-1">{{ $eqHv?->ubicacion?->nombre }}</span>
+                                </div>
+                                <div>
+                                    <span class="font-semibold text-gray-500">Categoría:</span>
+                                    <span class="text-gray-900 ml-1">{{ $eqHv?->categoria?->nombre ?? 'General' }}</span>
+                                </div>
+                                <div>
+                                    <span class="font-semibold text-gray-500">Criticidad:</span>
+                                    @if($eqHv?->criticidad === 'alta')
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 ml-1">Alta</span>
+                                    @elseif($eqHv?->criticidad === 'media')
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800 ml-1">Media</span>
+                                    @else
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 ml-1">Baja</span>
+                                    @endif
+                                </div>
+                                <div class="flex items-center">
+                                    <span class="font-semibold text-gray-500 mr-1.5">Estado:</span>
+                                    <x-status-badge :estado="$eqHv?->estado" />
+                                </div>
                             </div>
                         </div>
                     </div>

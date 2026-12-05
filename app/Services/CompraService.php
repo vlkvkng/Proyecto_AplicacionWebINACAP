@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\DocumentoDuplicadoException;
+use App\Models\Adjudicacion;
 use App\Models\Carrera;
 use App\Models\Compra;
 use App\Models\CompraDetalle;
@@ -156,6 +157,17 @@ class CompraService
         try {
             return Cache::lock($claveBloqueo, 60)->block(10, function () use ($datosCompra, $detalles, $totalesLineas, $usuario, $archivoDocumento, $hashSha256, $carrera, $montoTotal, $montoNeto, $montoIva, $descuento, &$rutaAlmacenada) {
                 return DB::transaction(function () use ($datosCompra, $detalles, $totalesLineas, $usuario, $archivoDocumento, $hashSha256, $carrera, $montoTotal, $montoNeto, $montoIva, $descuento, &$rutaAlmacenada) {
+                    if (! empty($datosCompra['adjudicacion_id'])) {
+                        $adjudicacionId = (int) $datosCompra['adjudicacion_id'];
+                        Adjudicacion::whereKey($adjudicacionId)->lockForUpdate()->firstOrFail();
+
+                        if (Compra::where('adjudicacion_id', $adjudicacionId)->where('estado', '!=', 'anulada')->exists()) {
+                            throw ValidationException::withMessages([
+                                'adjudicacion_id' => 'Esta adjudicación ya cuenta con una factura o compra activa registrada.',
+                            ]);
+                        }
+                    }
+
                     // Paso 1: Descuento presupuestario atómico con bloqueo pesimista lockForUpdate() (CP-15, PI-04)
                     $anio = (int) date('Y', strtotime($datosCompra['fecha']));
                     $movimientoPresupuesto = $this->presupuestoService->descontarPresupuesto(
@@ -313,6 +325,15 @@ class CompraService
             'items.*.cantidad_recibida' => 'nullable|numeric|min:0', 'items.*.unidades' => 'sometimes|array|max:500',
         ])->validate();
         $errores = [];
+
+        if (! empty($datosCompra['adjudicacion_id'])) {
+            $adjudicacionId = (int) $datosCompra['adjudicacion_id'];
+            if (! Adjudicacion::whereKey($adjudicacionId)->exists()) {
+                $errores['adjudicacion_id'] = 'La adjudicación referenciada no existe.';
+            } elseif (Compra::where('adjudicacion_id', $adjudicacionId)->where('estado', '!=', 'anulada')->exists()) {
+                $errores['adjudicacion_id'] = 'Esta adjudicación ya cuenta con una factura o compra activa registrada.';
+            }
+        }
 
         if (empty($datosCompra['proveedor_id']) || ! Proveedor::where('id', $datosCompra['proveedor_id'])->exists()) {
             $errores['proveedor_id'] = 'El proveedor es obligatorio y debe existir registrado en el sistema.';

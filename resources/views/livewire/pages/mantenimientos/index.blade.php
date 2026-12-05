@@ -1,12 +1,15 @@
 <?php
 
 use App\Models\BajaReemplazo;
+use App\Models\Carrera;
+use App\Models\Cotizacion;
 use App\Models\Documento;
 use App\Models\Equipo;
 use App\Models\Falla;
 use App\Models\Mantenimiento;
 use App\Models\Proveedor;
 use App\Services\BajaReemplazoService;
+use App\Services\CotizacionService;
 use App\Services\FallaService;
 use App\Services\MantenimientoService;
 use Carbon\Carbon;
@@ -72,6 +75,12 @@ new #[Layout('layouts.app')] class extends Component
 
     public bool $mostrarModalDetalleFalla = false;
     public ?int $fallaDetalleId = null;
+
+    // Modal Solicitar Cotización de Mantenimiento (Pañol -> Administración)
+    public bool $mostrarModalSolicitarCotizacion = false;
+    public ?int $cotizacionMantenimientoId = null;
+    public ?int $cotizacionCarreraId = null;
+    public string $cotizacionDescripcion = '';
 
     public function mount(): void
     {
@@ -289,7 +298,7 @@ new #[Layout('layouts.app')] class extends Component
     public function mantenimientosProgramados()
     {
         return Mantenimiento::whereIn('estado', ['programado', 'vencido', 'en_proceso'])
-            ->with(['equipo.ubicacion', 'proveedor', 'documentos'])
+            ->with(['equipo.ubicacion', 'proveedor', 'documentos', 'solicitudesCotizacion.cotizaciones.adjudicacion'])
             ->latest('fecha_programada')
             ->paginate(15, ['*'], 'programados_page');
     }
@@ -297,7 +306,7 @@ new #[Layout('layouts.app')] class extends Component
     public function mantenimientosRealizados()
     {
         return Mantenimiento::where('estado', 'realizado')
-            ->with(['equipo.ubicacion', 'proveedor', 'documentos'])
+            ->with(['equipo.ubicacion', 'proveedor', 'documentos', 'solicitudesCotizacion.cotizaciones.adjudicacion'])
             ->latest('fecha_realizada')
             ->paginate(15, ['*'], 'realizados_page');
     }
@@ -648,6 +657,61 @@ new #[Layout('layouts.app')] class extends Component
         ])->find($this->fallaDetalleId);
     }
 
+    public function abrirModalSolicitarCotizacion(int $mantenimientoId): void
+    {
+        Gate::authorize('solicitarMantenimiento', Cotizacion::class);
+
+        $mant = Mantenimiento::with(['equipo.ubicacion', 'falla'])->findOrFail($mantenimientoId);
+        $this->resetErrorBag();
+        $this->cotizacionMantenimientoId = $mant->id;
+        $this->cotizacionCarreraId = $mant->equipo?->ubicacion?->carrera_id ?? Carrera::where('activa', true)->value('id');
+
+        $subNombre = Mantenimiento::SUBTIPOS[$mant->subtipo ?? 'REV-A']['nombre'] ?? ucfirst($mant->tipo);
+        $equipo = $mant->equipo;
+        $descEquipo = $equipo
+            ? "{$equipo->nombre} ({$equipo->marca} {$equipo->modelo}, Serie: ".($equipo->numero_serie ?? 'S/N').', Código: '.($equipo->codigo_barras ?? 'S/C').')'
+            : 'Equipo';
+        $partes = ["Cotización de mantenimiento ({$subNombre}) para {$descEquipo}."];
+        if ($mant->falla) {
+            $partes[] = 'Incidencia reportada: '.$mant->falla->descripcion;
+        }
+        if ($mant->observaciones) {
+            $partes[] = 'Plan / observaciones: '.$mant->observaciones;
+        }
+
+        $this->cotizacionDescripcion = implode("\n", $partes);
+        $this->mostrarModalSolicitarCotizacion = true;
+    }
+
+    public function enviarSolicitudCotizacionMantenimiento(CotizacionService $service): void
+    {
+        Gate::authorize('solicitarMantenimiento', Cotizacion::class);
+
+        $this->validate([
+            'cotizacionMantenimientoId' => 'required|exists:mantenimientos,id',
+            'cotizacionCarreraId' => 'required|exists:carreras,id',
+            'cotizacionDescripcion' => 'required|string|min:10',
+        ], [
+            'cotizacionCarreraId.required' => 'Seleccione la carrera a la que corresponde imputar el servicio.',
+            'cotizacionDescripcion.required' => 'Ingrese el detalle del servicio técnico a cotizar.',
+            'cotizacionDescripcion.min' => 'El detalle del servicio debe tener al menos 10 caracteres.',
+        ]);
+
+        try {
+            $service->crearSolicitudCotizacion([
+                'carrera_id' => (int) $this->cotizacionCarreraId,
+                'tipo' => 'mantenimiento',
+                'descripcion' => $this->cotizacionDescripcion,
+                'mantenimientos_ids' => [(int) $this->cotizacionMantenimientoId],
+            ], Auth::user());
+
+            $this->reset(['mostrarModalSolicitarCotizacion', 'cotizacionMantenimientoId', 'cotizacionDescripcion']);
+            session()->flash('mensaje', 'Solicitud de cotización enviada en borrador a Administración para despacho y adjudicación.');
+        } catch (ValidationException $e) {
+            $this->setErrorBag($e->validator->getMessageBag());
+        }
+    }
+
     public function descargarDocumento(int $documentoId)
     {
         $documento = Documento::findOrFail($documentoId);
@@ -784,6 +848,7 @@ new #[Layout('layouts.app')] class extends Component
                                 <tr>
                                     <th class="px-6 py-3 text-left">Equipo</th>
                                     <th class="px-6 py-3 text-left">Tipo / Frecuencia</th>
+                                    <th class="px-6 py-3 text-left">Proveedor / Técnico</th>
                                     <th class="px-6 py-3 text-left">Criticidad</th>
                                     <th class="px-6 py-3 text-left">Fecha Programada</th>
                                     <th class="px-6 py-3 text-left">Estado</th>
@@ -848,6 +913,28 @@ new #[Layout('layouts.app')] class extends Component
                                                 {{ $m->tipo }} · {{ $m->frecuencia ? ucfirst($m->frecuencia) : 'N/A' }}
                                             </div>
                                         </td>
+                                        <td class="px-6 py-4">
+                                            @php
+                                                $solicitudReciente = $m->solicitudesCotizacion->sortByDesc('id')->first();
+                                            @endphp
+                                            <div class="text-xs font-medium text-gray-900">
+                                                {{ $m->proveedor?->razon_social ?? 'Mantenimiento Interno' }}
+                                            </div>
+                                            @if($solicitudReciente)
+                                                @php
+                                                    $badgeCotizacion = match ($solicitudReciente->estado) {
+                                                        'borrador' => ['Cotización solicitada', 'bg-slate-100 text-slate-700'],
+                                                        'enviada' => ['En cotización', 'bg-amber-100 text-amber-800'],
+                                                        'en_evaluacion' => ['En evaluación', 'bg-blue-100 text-blue-800'],
+                                                        'adjudicada' => ['Adjudicada', 'bg-emerald-100 text-emerald-800'],
+                                                        default => ['Cancelada', 'bg-gray-100 text-gray-600'],
+                                                    };
+                                                @endphp
+                                                <span class="inline-flex mt-1 px-2 py-0.5 rounded text-[10px] font-semibold {{ $badgeCotizacion[1] }}">
+                                                    {{ $badgeCotizacion[0] }} (#{{ $solicitudReciente->id }})
+                                                </span>
+                                            @endif
+                                        </td>
                                         <td class="px-6 py-4 whitespace-nowrap">
                                             @php $c = $m->equipo?->criticidad; @endphp
                                             <span class="inline-flex px-2 py-0.5 text-xs font-semibold rounded-full {{ $c === 'alta' ? 'bg-red-100 text-red-800' : ($c === 'media' ? 'bg-yellow-100 text-yellow-800' : 'bg-blue-100 text-blue-800') }}">
@@ -869,13 +956,27 @@ new #[Layout('layouts.app')] class extends Component
                                                 <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-yellow-100 text-yellow-800">Programado</span>
                                             @endif
                                         </td>
-                                        <td class="px-6 py-4 text-right whitespace-nowrap">
+                                        <td class="px-6 py-4 text-right whitespace-nowrap space-x-1.5">
                                             @if(Auth::user()->rol !== 'docente')
                                                 @if($m->estado === 'en_proceso')
                                                     <button wire:click="abrirModalEjecutar({{ $m->id }})" class="text-xs font-medium text-white bg-green-700 hover:bg-green-800 px-3 py-1.5 rounded shadow-sm transition">
                                                         Finalizar Mantenimiento
                                                     </button>
                                                 @else
+                                                    @php
+                                                        $tieneCotizacionActiva = $m->solicitudesCotizacion->whereIn('estado', ['borrador', 'enviada', 'en_evaluacion', 'adjudicada'])->isNotEmpty();
+                                                    @endphp
+                                                    @if(! $tieneCotizacionActiva)
+                                                        @if(Auth::user()->isAdmin())
+                                                            <a href="{{ route('admin.cotizaciones', ['mantenimiento_id' => $m->id]) }}" wire:navigate class="inline-flex items-center text-xs font-medium text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 px-2.5 py-1.5 rounded border border-purple-200 transition">
+                                                                Cotizar
+                                                            </a>
+                                                        @else
+                                                            <button wire:click="abrirModalSolicitarCotizacion({{ $m->id }})" class="text-xs font-medium text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 px-2.5 py-1.5 rounded border border-purple-200 transition">
+                                                                Solicitar Cotización
+                                                            </button>
+                                                        @endif
+                                                    @endif
                                                     <button wire:click="iniciarMantenimiento({{ $m->id }})" class="text-xs font-medium text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded border border-blue-200 transition">
                                                         Iniciar Mantenimiento
                                                     </button>
@@ -885,7 +986,7 @@ new #[Layout('layouts.app')] class extends Component
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="6" class="px-6 py-8 text-center text-gray-500">No hay mantenimientos activos o pendientes en este momento.</td>
+                                        <td colspan="7" class="px-6 py-8 text-center text-gray-500">No hay mantenimientos activos o pendientes en este momento.</td>
                                     </tr>
                                 @endforelse
                             </tbody>
@@ -907,6 +1008,7 @@ new #[Layout('layouts.app')] class extends Component
                                 <tr>
                                     <th class="px-6 py-3 text-left">Equipo</th>
                                     <th class="px-6 py-3 text-left">Tipo / Frecuencia</th>
+                                    <th class="px-6 py-3 text-left">Proveedor / Técnico</th>
                                     <th class="px-6 py-3 text-left">Criticidad</th>
                                     <th class="px-6 py-3 text-left">Fecha Programada</th>
                                     <th class="px-6 py-3 text-left">Fecha Realizada</th>
@@ -972,6 +1074,28 @@ new #[Layout('layouts.app')] class extends Component
                                                 {{ $m->tipo }} · {{ $m->frecuencia ? ucfirst($m->frecuencia) : 'N/A' }}
                                             </div>
                                         </td>
+                                        <td class="px-6 py-4">
+                                            @php
+                                                $solicitudReciente = $m->solicitudesCotizacion->sortByDesc('id')->first();
+                                            @endphp
+                                            <div class="text-xs font-medium text-gray-900">
+                                                {{ $m->proveedor?->razon_social ?? 'Mantenimiento Interno' }}
+                                            </div>
+                                            @if($solicitudReciente)
+                                                @php
+                                                    $badgeCotizacion = match ($solicitudReciente->estado) {
+                                                        'borrador' => ['Cotización solicitada', 'bg-slate-100 text-slate-700'],
+                                                        'enviada' => ['En cotización', 'bg-amber-100 text-amber-800'],
+                                                        'en_evaluacion' => ['En evaluación', 'bg-blue-100 text-blue-800'],
+                                                        'adjudicada' => ['Adjudicada', 'bg-emerald-100 text-emerald-800'],
+                                                        default => ['Cancelada', 'bg-gray-100 text-gray-600'],
+                                                    };
+                                                @endphp
+                                                <span class="inline-flex mt-1 px-2 py-0.5 rounded text-[10px] font-semibold {{ $badgeCotizacion[1] }}">
+                                                    {{ $badgeCotizacion[0] }} (#{{ $solicitudReciente->id }})
+                                                </span>
+                                            @endif
+                                        </td>
                                         <td class="px-6 py-4 whitespace-nowrap">
                                             @php $c = $m->equipo?->criticidad; @endphp
                                             <span class="inline-flex px-2 py-0.5 text-xs font-semibold rounded-full {{ $c === 'alta' ? 'bg-red-100 text-red-800' : ($c === 'media' ? 'bg-yellow-100 text-yellow-800' : 'bg-blue-100 text-blue-800') }}">
@@ -1007,7 +1131,7 @@ new #[Layout('layouts.app')] class extends Component
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="7" class="px-6 py-8 text-center text-gray-500">No hay registros de mantenimientos realizados en el historial.</td>
+                                        <td colspan="8" class="px-6 py-8 text-center text-gray-500">No hay registros de mantenimientos realizados en el historial.</td>
                                     </tr>
                                 @endforelse
                             </tbody>
@@ -1068,12 +1192,12 @@ new #[Layout('layouts.app')] class extends Component
                             @forelse($fallas as $f)
                                 <tr class="hover:bg-gray-50 transition">
                                     <td class="px-6 py-4 font-medium text-gray-900">
-                                        <div class="font-bold text-xs text-slate-500 font-mono">#INC-{{ str_pad($f->id, 5, '0', STR_PAD_LEFT) }}</div>
+                                        <div class="font-bold text-xs text-slate-500 font-mono">#{{ $f->folio() }}</div>
                                         <div>{{ $f->equipo?->nombre ?? $f->insumo?->nombre ?? 'Recurso no identificado' }}</div>
                                         <div class="text-xs text-gray-500 font-mono">{{ $f->equipo?->codigo_barras ?? $f->insumo?->codigo_barras ?? 'Sin código' }}</div>
                                     </td>
                                     <td class="px-6 py-4 text-gray-700 whitespace-nowrap">
-                                        {{ $f->ubicacion?->nombre ?? $f->equipo?->ubicacion?->nombre ?? 'Pañol Central' }}
+                                        {{ $f->ubicacionLegible() }}
                                     </td>
                                     <td class="px-6 py-4 whitespace-nowrap text-gray-700">
                                         <div class="font-medium text-gray-900">{{ $f->reportador?->nombre ?? 'Docente' }}</div>
@@ -1095,6 +1219,11 @@ new #[Layout('layouts.app')] class extends Component
                                         <span class="inline-flex px-2 py-0.5 text-xs font-semibold rounded-full {{ $estadoClases[$f->estado] ?? 'bg-gray-100 text-gray-800' }}">
                                             {{ ucfirst(str_replace('_', ' ', $f->estado)) }}
                                         </span>
+                                        <div class="mt-1">
+                                            <span class="inline-flex px-2 py-0.5 text-[10px] font-bold uppercase rounded border {{ in_array($f->severidadNormalizada(), ['critica', 'alta'], true) ? 'bg-red-50 text-red-700 border-red-200' : ($f->severidadNormalizada() === 'media' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-100 text-slate-700 border-slate-200') }}">
+                                                {{ $f->etiquetaSeveridad() }}
+                                            </span>
+                                        </div>
                                     </td>
                                     <td class="px-6 py-4 text-right whitespace-nowrap space-x-2">
                                         @php $docIncidencia = $f->documentos->first(); @endphp
@@ -1115,6 +1244,11 @@ new #[Layout('layouts.app')] class extends Component
                                             @endcan
                                         @endif
                                         @if(Auth::user()->rol !== 'docente')
+                                            @if($f->equipo_id && in_array($f->estado, ['reportada', 'en_revision', 'en_reparacion'], true) && Auth::user()->isAdmin())
+                                                <a href="{{ route('admin.cotizaciones', ['falla_id' => $f->id]) }}" wire:navigate class="inline-flex items-center text-xs font-medium text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 px-2.5 py-1 rounded border border-purple-200 transition">
+                                                    Cotizar
+                                                </a>
+                                            @endif
                                             @if($f->estado === 'reportada')
                                                 <button wire:click="recepcionarFalla({{ $f->id }})" class="inline-flex items-center text-xs font-medium text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded border border-blue-200 transition" title="Recepcionar recurso en pañol e iniciar diagnóstico">
                                                     Recepcionar en Pañol
@@ -1545,8 +1679,8 @@ new #[Layout('layouts.app')] class extends Component
                 <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
                     <div class="flex justify-between items-start border-b pb-3 gap-4">
                         <div>
-                            <h3 class="text-lg font-bold text-gray-900">Detalle de incidencia #INC-{{ str_pad((string) $detalle->id, 5, '0', STR_PAD_LEFT) }}</h3>
-                            <p class="text-xs text-gray-500 mt-1">Reportada el {{ $detalle->fecha_reporte?->format('d/m/Y H:i') }}</p>
+                            <h3 class="text-lg font-bold text-gray-900">Detalle de incidencia #{{ $detalle->folio() }}</h3>
+                            <p class="text-xs text-gray-500 mt-1">Reportada el {{ $detalle->fecha_reporte?->format('d/m/Y H:i') }} · Severidad: {{ $detalle->etiquetaSeveridad() }}</p>
                         </div>
                         <button wire:click="cerrarDetalleFalla" class="text-gray-400 hover:text-gray-600 text-2xl leading-none" aria-label="Cerrar detalle">&times;</button>
                     </div>
@@ -1562,7 +1696,7 @@ new #[Layout('layouts.app')] class extends Component
                         </div>
                         <div class="bg-gray-50 rounded-md border border-gray-200 p-3">
                             <p class="text-xs font-semibold text-gray-500 uppercase">Ubicación</p>
-                            <p class="font-medium text-gray-900 mt-1">{{ $detalle->ubicacion?->nombre ?? $detalle->equipo?->ubicacion?->nombre ?? $detalle->insumo?->ubicacion?->nombre ?? 'No registrada' }}</p>
+                            <p class="font-medium text-gray-900 mt-1">{{ $detalle->ubicacionLegible() }}</p>
                         </div>
                         <div class="bg-gray-50 rounded-md border border-gray-200 p-3">
                             <p class="text-xs font-semibold text-gray-500 uppercase">Reportada por</p>
@@ -1646,5 +1780,44 @@ new #[Layout('layouts.app')] class extends Component
                 </div>
             </div>
         @endif
+    @endif
+
+    <!-- Modal Solicitar Cotización de Mantenimiento (Pañol -> Administración) -->
+    @if($mostrarModalSolicitarCotizacion)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 p-4">
+            <div class="bg-white rounded-lg shadow-xl max-w-lg w-full p-6 space-y-4">
+                <div class="flex justify-between items-center border-b pb-3">
+                    <h3 class="text-lg font-bold text-gray-900">Solicitar Cotización de Mantenimiento</h3>
+                    <button wire:click="$set('mostrarModalSolicitarCotizacion', false)" class="text-gray-400 hover:text-gray-600 text-xl font-bold">&times;</button>
+                </div>
+
+                <p class="text-xs text-gray-600">
+                    Esta solicitud llegará en estado borrador al módulo de Adquisiciones para que Administración seleccione proveedores técnicos, despache correos y adjudique el servicio.
+                </p>
+
+                <form wire:submit.prevent="enviarSolicitudCotizacionMantenimiento" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">Carrera Solicitante *</label>
+                        <select wire:model="cotizacionCarreraId" class="w-full text-sm rounded-md border-gray-300">
+                            @foreach(Carrera::where('activa', true)->orderBy('nombre')->get() as $c)
+                                <option value="{{ $c->id }}">{{ $c->nombre }} ({{ $c->codigo }})</option>
+                            @endforeach
+                        </select>
+                        @error('cotizacionCarreraId') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">Detalle del Servicio Técnico *</label>
+                        <textarea wire:model="cotizacionDescripcion" rows="4" class="w-full text-sm rounded-md border-gray-300"></textarea>
+                        @error('cotizacionDescripcion') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
+                    </div>
+
+                    <div class="flex justify-end gap-3 border-t pt-4">
+                        <button type="button" wire:click="$set('mostrarModalSolicitarCotizacion', false)" class="px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-md">Cancelar</button>
+                        <button type="submit" class="px-4 py-2 text-sm bg-red-700 hover:bg-red-800 text-white font-medium rounded-md shadow-sm">Enviar a Administración</button>
+                    </div>
+                </form>
+            </div>
+        </div>
     @endif
 </div>

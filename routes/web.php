@@ -3,7 +3,9 @@
 use App\Http\Controllers\CompraDocumentoController;
 use App\Http\Controllers\CsvController;
 use App\Http\Controllers\DocumentoController;
+use App\Http\Controllers\EquipoFotografiaController;
 use App\Http\Controllers\IncidenciaPdfController;
+use App\Http\Controllers\MetricasPdfController;
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Route;
 use Livewire\LivewireManager;
@@ -38,6 +40,9 @@ Route::middleware(['auth', 'role:administrador'])->prefix('admin')->name('admin.
     Volt::route('/carreras', 'pages.administracion.carreras')->name('carreras');
     Volt::route('/parametros', 'pages.administracion.parametros')->name('parametros');
     Volt::route('/metricas', 'pages.administracion.metricas')->name('metricas');
+    Route::get('/metricas/pdf', MetricasPdfController::class)
+        ->middleware('throttle:descargas')
+        ->name('metricas.pdf');
     Route::get('/documentos/{id}', fn ($id) => response()->json(['status' => 'ok', 'documento_id' => $id]))->name('documentos.show');
     Volt::route('/bajas', 'pages.bajas.index')->name('bajas');
     Volt::route('/proveedores', 'pages.proveedores.index')->name('proveedores');
@@ -84,5 +89,9 @@ Route::get('/incidencias/{falla}/pdf', IncidenciaPdfController::class)
 Route::get('/documentos/{documento}', DocumentoController::class)
     ->middleware(['auth', 'throttle:descargas'])
     ->name('documentos.show');
+
+Route::get('/equipos/{equipo}/fotografia', EquipoFotografiaController::class)
+    ->middleware(['auth'])
+    ->name('equipos.fotografia');
 
 require __DIR__.'/auth.php';

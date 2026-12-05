@@ -102,6 +102,17 @@ new #[Layout('layouts.app')] class extends Component
 
                     <x-intercambio-botones modulo="metricas" :filtros="['periodo' => $periodo, 'tab' => $tabActiva]" />
                     <a
+                        href="{{ route('admin.metricas.pdf', ['periodo' => $periodo]) }}"
+                        target="_blank"
+                        rel="noopener"
+                        class="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-md shadow-xs transition focus:outline-none focus:ring-2 focus:ring-red-600"
+                    >
+                        <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                        </svg>
+                        <span>Exportar PDF</span>
+                    </a>
+                    <a
                         href="{{ route('dashboard') }}"
                         wire:navigate
                         class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition focus:outline-none focus:ring-2 focus:ring-red-600"

@@ -15,8 +15,10 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class EquipoService
 {
@@ -86,13 +88,22 @@ class EquipoService
 
         return DB::transaction(function () use ($datos, $usuarioResponsable) {
             app(CatalogoService::class)->asegurarModelo($datos['marca'], $datos['modelo']);
-            $rutaFoto = 'equipos/default.png';
+            $rutaFoto = Equipo::FOTOGRAFIA_DEFECTO;
             $archivoFoto = $datos['fotografia'] ?? null;
 
             if ($archivoFoto instanceof UploadedFile) {
                 $rutaFoto = $archivoFoto->store('equipos/fotografias', 'public');
-            } elseif (is_string($archivoFoto) && trim($archivoFoto) !== '') {
-                $rutaFoto = trim($archivoFoto);
+            } elseif (is_string($archivoFoto)) {
+                $candidata = trim($archivoFoto);
+                if (
+                    $candidata !== ''
+                    && $candidata !== Equipo::FOTOGRAFIA_DEFECTO
+                    && ! str_starts_with($candidata, '/')
+                    && ! str_contains($candidata, '..')
+                    && ! str_contains($candidata, '\\')
+                ) {
+                    $rutaFoto = $candidata;
+                }
             }
 
             $subcategoriaId = isset($datos['subcategoria_id']) && $datos['subcategoria_id'] !== ''
@@ -164,7 +175,9 @@ class EquipoService
         if ($usuarioResponsable) {
             Gate::forUser($usuarioResponsable)->authorize('update', $equipo);
         }
-        $datos = Arr::only($datos, ['nombre', 'marca', 'modelo', 'numero_serie', 'categoria_id', 'subcategoria_id', 'ubicacion_id', 'fotografia', 'reservado_clases', 'criticidad', 'fecha_adquisicion']);
+        $datos = Arr::only($datos, ['nombre', 'marca', 'modelo', 'numero_serie', 'categoria_id', 'subcategoria_id', 'ubicacion_id', 'fotografia', 'eliminar_fotografia', 'reservado_clases', 'criticidad', 'fecha_adquisicion']);
+        $eliminarFoto = (bool) ($datos['eliminar_fotografia'] ?? false);
+        unset($datos['eliminar_fotografia']);
         if (($datos['fotografia'] ?? null) === null) {
             unset($datos['fotografia']);
         }
@@ -175,37 +188,69 @@ class EquipoService
         }
         $this->validarFichaTecnica([...$equipo->getAttributes(), ...$datos], $equipo->id);
 
-        return DB::transaction(function () use ($equipo, $datos, $usuarioResponsable) {
-            $reservaService = app(ReservaClasesService::class);
-            $modelos = collect([$reservaService->modelo($equipo)?->id]);
-            if (($datos['marca'] ?? $equipo->marca) !== $equipo->marca || ($datos['modelo'] ?? $equipo->modelo) !== $equipo->modelo) {
-                $modelo = app(CatalogoService::class)->asegurarModelo($datos['marca'] ?? $equipo->marca, $datos['modelo'] ?? $equipo->modelo);
-                $modelos->push($modelo->id);
+        $rutaNueva = null;
+        $rutaAnteriorParaEliminar = null;
+
+        try {
+            $actualizado = DB::transaction(function () use ($equipo, $datos, $usuarioResponsable, $eliminarFoto, &$rutaNueva, &$rutaAnteriorParaEliminar) {
+                $reservaService = app(ReservaClasesService::class);
+                $modelos = collect([$reservaService->modelo($equipo)?->id]);
+                if (($datos['marca'] ?? $equipo->marca) !== $equipo->marca || ($datos['modelo'] ?? $equipo->modelo) !== $equipo->modelo) {
+                    $modelo = app(CatalogoService::class)->asegurarModelo($datos['marca'] ?? $equipo->marca, $datos['modelo'] ?? $equipo->modelo);
+                    $modelos->push($modelo->id);
+                }
+                ModeloEquipo::whereIn('id', $modelos->filter()->unique())->orderBy('id')->lockForUpdate()->get();
+                $equipo = Equipo::whereKey($equipo->id)->lockForUpdate()->firstOrFail();
+                $rutaAnterior = $equipo->fotografia;
+                $archivoFoto = $datos['fotografia'] ?? null;
+                if ($archivoFoto instanceof UploadedFile) {
+                    $rutaNueva = $archivoFoto->store('equipos/fotografias', 'public');
+                    $datos['fotografia'] = $rutaNueva;
+
+                    $subidoPorId = $usuarioResponsable?->id ?? User::first()?->id ?? 1;
+                    Documento::create([
+                        'tipo' => 'otro',
+                        'ruta' => $rutaNueva,
+                        'nombre_original' => ArchivoSeguro::nombreSeguro($archivoFoto->getClientOriginalName()),
+                        'hash_sha256' => hash('sha256', $rutaNueva.'|'.$equipo->id.'|'.microtime(true)),
+                        'documentable_type' => Equipo::class,
+                        'documentable_id' => $equipo->id,
+                        'subido_por' => $subidoPorId,
+                        'creado_en' => now(),
+                    ]);
+                } elseif ($eliminarFoto) {
+                    $datos['fotografia'] = Equipo::FOTOGRAFIA_DEFECTO;
+                }
+
+                $equipo->update($datos);
+
+                if (
+                    is_string($rutaAnterior)
+                    && $rutaAnterior !== ''
+                    && $rutaAnterior !== Equipo::FOTOGRAFIA_DEFECTO
+                    && ! str_starts_with($rutaAnterior, '/')
+                    && ! str_contains($rutaAnterior, '..')
+                    && ! str_contains($rutaAnterior, '\\')
+                    && $equipo->fotografia !== $rutaAnterior
+                    && ! Equipo::where('fotografia', $rutaAnterior)->whereKeyNot($equipo->id)->exists()
+                ) {
+                    $rutaAnteriorParaEliminar = $rutaAnterior;
+                }
+
+                return $equipo->fresh(['ubicacion', 'categoria', 'subcategoria', 'documentos']);
+            });
+        } catch (Throwable $e) {
+            if ($rutaNueva && Storage::disk('public')->exists($rutaNueva)) {
+                Storage::disk('public')->delete($rutaNueva);
             }
-            ModeloEquipo::whereIn('id', $modelos->filter()->unique())->orderBy('id')->lockForUpdate()->get();
-            $equipo = Equipo::whereKey($equipo->id)->lockForUpdate()->firstOrFail();
-            $archivoFoto = $datos['fotografia'] ?? null;
-            if ($archivoFoto instanceof UploadedFile) {
-                $rutaFoto = $archivoFoto->store('equipos/fotografias', 'public');
-                $datos['fotografia'] = $rutaFoto;
+            throw $e;
+        }
 
-                $subidoPorId = $usuarioResponsable?->id ?? User::first()?->id ?? 1;
-                Documento::create([
-                    'tipo' => 'otro',
-                    'ruta' => $rutaFoto,
-                    'nombre_original' => ArchivoSeguro::nombreSeguro($archivoFoto->getClientOriginalName()),
-                    'hash_sha256' => hash('sha256', $rutaFoto.'|'.$equipo->id.'|'.microtime(true)),
-                    'documentable_type' => Equipo::class,
-                    'documentable_id' => $equipo->id,
-                    'subido_por' => $subidoPorId,
-                    'creado_en' => now(),
-                ]);
-            }
+        if ($rutaAnteriorParaEliminar && Storage::disk('public')->exists($rutaAnteriorParaEliminar)) {
+            Storage::disk('public')->delete($rutaAnteriorParaEliminar);
+        }
 
-            $equipo->update($datos);
-
-            return $equipo->fresh(['ubicacion', 'categoria', 'subcategoria', 'documentos']);
-        });
+        return $actualizado;
     }
 
     /**
@@ -284,7 +329,9 @@ class EquipoService
      *     marca: string,
      *     modelo: string,
      *     total_unidades: int,
-     *     siguiente_codigo: string
+     *     siguiente_codigo: string,
+     *     fotografia_referencia: string|null,
+     *     fotografia_referencia_url: string|null
      * }>
      */
     public function obtenerFamiliasPorSubcategoria(int $subcategoriaId): \Illuminate\Support\Collection
@@ -306,6 +353,8 @@ class EquipoService
                 /** @var Equipo $primero */
                 $primero = $grupo->first();
                 $codigoBase = preg_replace('/-\d+$/', '', trim((string) $primero->codigo_barras)) ?: $primero->codigo_barras;
+                /** @var Equipo|null $conFoto */
+                $conFoto = $grupo->first(fn (Equipo $eq): bool => $eq->tieneFotografia());
 
                 return [
                     'codigo_base' => $codigoBase,
@@ -315,6 +364,8 @@ class EquipoService
                     'modelo' => $primero->modelo,
                     'total_unidades' => $grupo->count(),
                     'siguiente_codigo' => $this->siguienteCorrelativoPorBase($codigoBase),
+                    'fotografia_referencia' => $conFoto?->fotografia,
+                    'fotografia_referencia_url' => $conFoto?->urlFotografia(),
                 ];
             })
             ->sortBy('codigo_base')

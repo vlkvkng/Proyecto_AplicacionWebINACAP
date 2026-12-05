@@ -209,6 +209,7 @@ new #[Layout('layouts.app')] class extends Component
         $reglas = [
             'incidenciaDescripcion' => 'required|string|min:10',
             'incidenciaTipoDestino' => 'required|in:sala,laboratorio',
+            'incidenciaSeveridad' => 'required|in:baja,media,alta,critica',
         ];
         $mensajes = [
             'incidenciaDescripcion.required' => 'Debe ingresar una descripción detallada de la anomalía técnica.',
@@ -255,7 +256,7 @@ new #[Layout('layouts.app')] class extends Component
 
             $this->mostrarModalIncidencia = false;
             $this->pestanaActiva = 'incidencias';
-            session()->flash('mensaje', "¡Incidencia #{$falla->id} reportada exitosamente! Se ha generado el reporte formal en PDF y se notificó por correo a Pañol y Administración.");
+            session()->flash('mensaje', "¡Incidencia #{$falla->folio()} reportada exitosamente! Se ha generado el reporte formal en PDF y se notificó por correo a Pañol y Administración.");
             session()->flash('pdf_url', route('incidencias.pdf', $falla->id));
         } catch (\Exception $e) {
             $this->addError('incidencia', $e->getMessage());
@@ -612,10 +613,13 @@ new #[Layout('layouts.app')] class extends Component
                             @foreach($disp['equipos'] as $eq)
                                 <div class="p-2.5 rounded-lg border border-gray-100 bg-gray-50/70 hover:bg-white hover:border-gray-300 transition text-xs">
                                     <div class="flex items-start justify-between gap-2">
-                                        <div>
-                                            <div class="font-semibold text-gray-800">{{ $eq->nombre }}</div>
-                                            <div class="text-[11px] text-gray-500">{{ $eq->marca }} {{ $eq->modelo }} &bull; <span class="font-mono text-gray-600">{{ $eq->codigo_barras }}</span></div>
-                                            <div class="text-[10px] text-gray-400 mt-0.5">Ubicación: {{ $eq->ubicacion->nombre ?? 'Pañol Central' }}</div>
+                                        <div class="flex items-start gap-2.5 min-w-0">
+                                            <x-equipo-foto-miniatura :equipo="$eq" tamano="md" />
+                                            <div class="min-w-0">
+                                                <div class="font-semibold text-gray-800">{{ $eq->nombre }}</div>
+                                                <div class="text-[11px] text-gray-500">{{ $eq->marca }} {{ $eq->modelo }} &bull; <span class="font-mono text-gray-600">{{ $eq->codigo_barras }}</span></div>
+                                                <div class="text-[10px] text-gray-400 mt-0.5">Ubicación: {{ $eq->ubicacion->nombre ?? 'Pañol Central' }}</div>
+                                            </div>
                                         </div>
                                         @php $enSolicitud = $this->estaSeleccionado('equipo', $eq->id); @endphp
                                         @if($enSolicitud)
@@ -1461,6 +1465,7 @@ new #[Layout('layouts.app')] class extends Component
                             <option value="baja">Baja (Anomalía estética o menor)</option>
                             <option value="media">Media (Falla parcial / funcional)</option>
                             <option value="alta">Alta (Equipo inoperativo / riesgo eléctrico)</option>
+                            <option value="critica">Crítica (Riesgo grave / detención inmediata)</option>
                         </select>
                     </div>
 

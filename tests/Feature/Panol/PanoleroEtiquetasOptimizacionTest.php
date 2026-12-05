@@ -223,12 +223,14 @@ class PanoleroEtiquetasOptimizacionTest extends TestCase
             ->assertHasNoErrors()
             ->assertSee('EQ-CISCO-SWITCH-01')
             ->assertSee('Switch Cisco Catalyst 2960')
-            ->assertSee('Ingeniería en Informática')
+            ->assertSee('INACAP · SEDE TEMUCO')
             ->assertSee('Lote preparado:')
             ->assertSee('etiqueta(s) generada(s)');
 
         $this->assertEquals(1, $component->get('totalGeneradas'));
         $this->assertNotNull($component->get('htmlLote'));
+        $this->assertStringContainsString('width:50mm;height:30mm', $component->get('htmlLote'));
+        $this->assertStringNotContainsString('Ubicación:', $component->get('htmlLote'));
     }
 
     public function test_lote_acepta_30_equipos_y_valida_limite_maximo_100_etiquetas(): void
@@ -409,8 +411,12 @@ class PanoleroEtiquetasOptimizacionTest extends TestCase
             ->call('generarLote')
             ->assertHasNoErrors();
 
-        // Llamar a descargarTxtLote
+        $contenidoEsperado = "CODIGO;NOMBRE;CARRERA;UBICACION;INSTITUCION\r\n"
+            ."EQ-CISCO-SWITCH-01;Switch Cisco Catalyst 2960;Ingeniería en Informática;Laboratorio Redes A-101;INACAP · SEDE TEMUCO\r\n"
+            ."INS-RJ45-PANDUIT;Conectores RJ45 Cat6 Panduit;Ingeniería en Informática;Laboratorio Redes A-101;INACAP · SEDE TEMUCO\r\n";
+
+        // Llamar a descargarTxtLote y confirmar que el archivo descargado conserva Carrera y Ubicación
         $component->call('descargarTxtLote')
-            ->assertFileDownloaded();
+            ->assertFileDownloaded(null, $contenidoEsperado);
     }
 }

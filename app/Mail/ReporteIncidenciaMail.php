@@ -20,7 +20,7 @@ class ReporteIncidenciaMail extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Alerta de Incidencia Técnica: Reporte #'.$this->falla->id.' - INACAP Temuco',
+            subject: 'Alerta de Incidencia Técnica: #'.$this->falla->folio().' - INACAP Temuco',
         );
     }
 
@@ -33,7 +33,11 @@ class ReporteIncidenciaMail extends Mailable
 
     public function attachments(): array
     {
-        $documento = $this->falla->documentos()->first();
+        $documento = $this->falla->documentos()
+            ->where('ruta', 'like', 'incidencias/%')
+            ->latest('id')
+            ->first()
+            ?? $this->falla->documentos()->latest('id')->first();
         if ($documento
             && Storage::disk($documento->disco())->exists($documento->ruta)
             && $documento->verificarIntegridad()) {

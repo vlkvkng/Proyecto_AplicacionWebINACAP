@@ -1,5 +1,6 @@
 compiled.php
 config.php
+dompdf/
 down
 events.scanned.php
 lsp-*.php

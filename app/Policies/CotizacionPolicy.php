@@ -62,4 +62,12 @@ class CotizacionPolicy
     {
         return $user->activo && $user->isAdmin();
     }
+
+    /**
+     * Solicitar cotización de mantenimiento en borrador desde el módulo Pañol.
+     */
+    public function solicitarMantenimiento(User $user): bool
+    {
+        return $user->activo && ($user->isAdmin() || $user->isPanolero());
+    }
 }

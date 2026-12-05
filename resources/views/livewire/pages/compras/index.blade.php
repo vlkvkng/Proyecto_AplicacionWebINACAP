@@ -2,6 +2,7 @@
 
 use App\Exceptions\DocumentoDuplicadoException;
 use App\Exceptions\SaldoInsuficienteException;
+use App\Models\Adjudicacion;
 use App\Models\Carrera;
 use App\Models\Compra;
 use App\Models\Insumo;
@@ -49,6 +50,8 @@ new #[Layout('layouts.app')] class extends Component
     public array $proveedorDetectado = [];
     public ?string $monto_total_documento = null;
     #[Locked]
+    public ?int $adjudicacion_id = null;
+    #[Locked]
     public ?string $claveIngreso = null;
     public bool $mostrarModalRecepcion = false;
     #[Locked]
@@ -67,13 +70,49 @@ new #[Layout('layouts.app')] class extends Component
     // Líneas de ítems extraídas o digitadas manualmente (CP-08 / CP-09)
     public array $items = [];
 
-    public function mount(): void
+    public function mount(?int $adjudicacion_id = null): void
     {
         Gate::authorize('viewAny', Compra::class);
         $this->fecha = date('Y-m-d');
         $primeraCarrera = Carrera::where('activa', true)->first();
         if ($primeraCarrera) {
             $this->carrera_id = $primeraCarrera->id;
+        }
+
+        $adjudicacionParam = $adjudicacion_id ?? request()->query('adjudicacion_id');
+        if ($adjudicacionParam) {
+            $adjudicacion = Adjudicacion::with([
+                'cotizacion.solicitudCotizacion.mantenimientos.equipo',
+                'cotizacion.proveedor',
+                'compra',
+            ])->find($adjudicacionParam);
+
+            if ($adjudicacion && (! $adjudicacion->compra || $adjudicacion->compra->estado === 'anulada')) {
+                $cotizacion = $adjudicacion->cotizacion;
+                $solicitud = $cotizacion->solicitudCotizacion;
+                $this->adjudicacion_id = $adjudicacion->id;
+                $this->proveedor_id = $cotizacion->proveedor_id;
+                $this->carrera_id = $solicitud->carrera_id;
+                $this->claveIngreso = (string) Str::uuid();
+                $this->pasoActual = 2;
+                $this->mostrarModalIngreso = true;
+
+                $tipoItem = $solicitud->esMantenimiento()
+                    ? 'otro'
+                    : ($solicitud->tipo === 'equipos' ? 'equipo' : 'insumo');
+
+                $descripcionItem = $solicitud->esMantenimiento()
+                    ? 'Servicio de mantenimiento técnico (Solicitud #'.$solicitud->id.')'
+                    : \Illuminate\Support\Str::limit($solicitud->descripcion, 120);
+
+                $this->items = [array_merge($this->nuevaLinea(), [
+                    'tipo_item' => $tipoItem,
+                    'descripcion' => $descripcionItem,
+                    'cantidad' => 1,
+                    'costo_unitario' => (int) round((float) $cotizacion->monto_total),
+                    'impuesto' => 0,
+                ])];
+            }
         }
     }
 
@@ -100,7 +139,7 @@ new #[Layout('layouts.app')] class extends Component
     public function abrirModalIngreso(): void
     {
         Gate::authorize('create', Compra::class);
-        $this->reset(['archivoDocumento', 'ocrMensaje', 'ocrConfianza', 'numero_documento', 'items', 'ocrAdvertencias', 'proveedorDetectado', 'monto_total_documento', 'proveedor_id']);
+        $this->reset(['archivoDocumento', 'ocrMensaje', 'ocrConfianza', 'numero_documento', 'items', 'ocrAdvertencias', 'proveedorDetectado', 'monto_total_documento', 'proveedor_id', 'adjudicacion_id']);
         $this->resetValidation();
         $this->claveIngreso = (string) Str::uuid();
         $this->pasoActual = 1;
@@ -444,6 +483,7 @@ new #[Layout('layouts.app')] class extends Component
 
             $compra = $compraService->registrarCompraEIngreso(
                 [
+                    'adjudicacion_id' => $this->adjudicacion_id,
                     'proveedor_id' => (int) $this->proveedor_id,
                     'carrera_id' => (int) $this->carrera_id,
                     'numero_documento' => trim($this->numero_documento),
@@ -457,7 +497,7 @@ new #[Layout('layouts.app')] class extends Component
                 $this->archivoDocumento
             );
 
-            $this->reset(['mostrarModalIngreso', 'archivoDocumento', 'items', 'numero_documento', 'ocrMensaje', 'ocrConfianza']);
+            $this->reset(['mostrarModalIngreso', 'archivoDocumento', 'items', 'numero_documento', 'ocrMensaje', 'ocrConfianza', 'adjudicacion_id']);
             session()->flash('mensaje', $compra->estado === 'pendiente_recepcion' ? 'Factura registrada y presupuesto debitado una sola vez. Las unidades que aún no llegaron quedan pendientes de recepción.' : 'Compra confirmada, presupuesto debitado e inventario actualizado exitosamente.');
         } catch (ValidationException $e) {
             foreach ($e->errors() as $campo => $mensajes) {
@@ -650,6 +690,11 @@ new #[Layout('layouts.app')] class extends Component
                     @else
                         <!-- Paso 2: Llenado Manual y Revisión -->
                         <form wire:submit="confirmarIngresoInventario" class="space-y-4">
+                            @if($adjudicacion_id)
+                                <div class="p-3 bg-purple-50 border border-purple-200 text-purple-900 text-xs rounded">
+                                    <strong>Adjudicación #{{ $adjudicacion_id }} vinculada:</strong> Proveedor, carrera y monto referencial precargados. Puede ajustar el desglose neto/IVA o volver al paso anterior para adjuntar y leer la factura con OCR.
+                                </div>
+                            @endif
                             @if($ocrMensaje)
                                 <div class="p-3 bg-blue-50 border border-blue-200 text-blue-800 text-xs rounded">
                                     <strong>Lectura del documento:</strong> {{ $ocrMensaje }}

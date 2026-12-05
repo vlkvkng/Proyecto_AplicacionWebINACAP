@@ -134,6 +134,7 @@ new #[Layout('layouts.app')] class extends Component {
             'tipoItem' => 'required|in:equipo,otro',
             'descripcion' => 'required|string|min:10',
             'tipo_destino' => 'required|in:sala,laboratorio',
+            'severidad' => 'required|in:baja,media,alta,critica',
         ];
 
         $mensajes = [
@@ -190,7 +191,7 @@ new #[Layout('layouts.app')] class extends Component {
             ]);
 
             $this->mostrarModalReporte = false;
-            session()->flash('mensaje', "¡Novedad #{$falla->id} reportada exitosamente! Se ha generado el informe formal en PDF y se notificó por correo a Pañol y Administración.");
+            session()->flash('mensaje', "¡Novedad #{$falla->folio()} reportada exitosamente! Se ha generado el informe formal en PDF y se notificó por correo a Pañol y Administración.");
             session()->flash('pdf_url', route('incidencias.pdf', $falla->id));
         } catch (\Exception $e) {
             $this->addError('novedad', $e->getMessage());
@@ -372,10 +373,10 @@ new #[Layout('layouts.app')] class extends Component {
                     <div class="p-4 sm:p-5 rounded-xl border border-slate-200/80 hover:border-slate-300 transition bg-white shadow-2xs">
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-100 pb-3">
                             <div class="flex flex-wrap items-center gap-2">
-                                <span class="font-mono font-bold text-xs text-slate-800 bg-slate-100 px-2 py-0.5 rounded">#NOV-{{ str_pad($inc->id, 5, '0', STR_PAD_LEFT) }}</span>
+                                <span class="font-mono font-bold text-xs text-slate-800 bg-slate-100 px-2 py-0.5 rounded">#{{ $inc->folio() }}</span>
                                 <x-status-badge :estado="$inc->estado" />
-                                <span class="text-[10px] uppercase font-bold px-2 py-0.5 rounded {{ $inc->severidad === 'critica' ? 'bg-red-100 text-red-700 border border-red-200' : ($inc->severidad === 'alta' ? 'bg-orange-100 text-orange-700 border border-orange-200' : 'bg-yellow-100 text-yellow-800 border border-yellow-200') }}">
-                                    Severidad {{ ucfirst($inc->severidad ?? 'Media') }}
+                                <span class="text-[10px] uppercase font-bold px-2 py-0.5 rounded {{ in_array($inc->severidadNormalizada(), ['critica', 'alta'], true) ? 'bg-red-100 text-red-700 border border-red-200' : ($inc->severidadNormalizada() === 'media' ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-700 border border-slate-200') }}">
+                                    Severidad {{ $inc->etiquetaSeveridad() }}
                                 </span>
                             </div>
                             <div class="flex items-center gap-2.5">
@@ -616,6 +617,7 @@ new #[Layout('layouts.app')] class extends Component {
                             <option value="baja">Baja (Anomalía estética o menor)</option>
                             <option value="media">Media (Falla parcial / funcional)</option>
                             <option value="alta">Alta (Equipo inoperativo / riesgo eléctrico)</option>
+                            <option value="critica">Crítica (Riesgo grave / detención inmediata)</option>
                         </select>
                     </div>
 
