@@ -342,7 +342,10 @@ new #[Layout('layouts.app')] class extends Component
                                             $pendiente = $entregada - $devuelta;
                                         @endphp
                                         <li class="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-                                            <div class="flex items-center gap-2">
+                                            <div class="flex items-center gap-2 min-w-0">
+                                                @if($det->equipo)
+                                                    <x-equipo-foto-miniatura :equipo="$det->equipo" tamano="sm" />
+                                                @endif
                                                 <span class="font-medium text-slate-900">{{ $det->equipo->nombre ?? $det->insumo->nombre }}</span>
                                                 <span class="text-slate-400 font-mono text-[11px]">({{ $det->equipo->codigo_barras ?? $det->insumo->codigo_barras }})</span>
                                                 <span class="px-1.5 py-0.2 rounded text-[10px] {{ $det->equipo ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700' }}">

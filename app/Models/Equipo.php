@@ -12,6 +12,8 @@ class Equipo extends Model
 {
     use HasFactory;
 
+    public const FOTOGRAFIA_DEFECTO = 'equipos/default.png';
+
     protected $table = 'equipos';
 
     protected $fillable = [
@@ -85,6 +87,25 @@ class Equipo extends Model
     public function detallesSolicitud(): HasMany
     {
         return $this->hasMany(DetalleSolicitud::class, 'equipo_id');
+    }
+
+    public function tieneFotografia(): bool
+    {
+        $ruta = trim((string) $this->fotografia);
+
+        return $ruta !== '' && $ruta !== self::FOTOGRAFIA_DEFECTO;
+    }
+
+    public function urlFotografia(): ?string
+    {
+        if (! $this->tieneFotografia() || ! $this->id) {
+            return null;
+        }
+
+        return route('equipos.fotografia', [
+            'equipo' => $this->id,
+            'v' => substr(sha1((string) $this->fotografia), 0, 12),
+        ]);
     }
 
     public function documentos(): MorphMany

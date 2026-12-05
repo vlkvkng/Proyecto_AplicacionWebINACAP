@@ -42,5 +42,8 @@
 
         <!-- Notificaciones Toast Flotantes (Alpine.js) -->
         <x-toast />
+
+        <!-- Visor global de fotografía de referencia de equipos -->
+        <x-visor-fotografia />
     </body>
 </html>

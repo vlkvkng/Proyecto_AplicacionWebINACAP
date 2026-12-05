@@ -1014,8 +1014,15 @@ new #[Layout('layouts.app')] class extends Component
                                                     @endif
                                                 </td>
                                                 <td class="py-2 px-3 font-medium text-slate-800">
-                                                    {{ $det->equipo->nombre ?? $det->insumo->nombre }}
-                                                    <span class="text-slate-400 font-mono text-[11px]">({{ $det->equipo->codigo_barras ?? $det->insumo->codigo_barras }})</span>
+                                                    <div class="flex items-center gap-2">
+                                                        @if($det->equipo)
+                                                            <x-equipo-foto-miniatura :equipo="$det->equipo" tamano="sm" />
+                                                        @endif
+                                                        <div class="min-w-0">
+                                                            {{ $det->equipo->nombre ?? $det->insumo->nombre }}
+                                                            <span class="text-slate-400 font-mono text-[11px]">({{ $det->equipo->codigo_barras ?? $det->insumo->codigo_barras }})</span>
+                                                        </div>
+                                                    </div>
                                                 </td>
                                                 <td class="py-2 px-3 text-center font-bold">{{ FormatoHelper::formatearCantidad($det->cantidad_solicitada, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}</td>
                                                 <td class="py-2 px-3 text-center font-bold {{ (float)$det->cantidad_entregada > 0 ? 'text-blue-600' : 'text-slate-400' }}">
@@ -1142,9 +1149,14 @@ new #[Layout('layouts.app')] class extends Component
                                         @endphp
                                         @if($pendiente > 0 && ($det->equipo_id !== null || ($det->insumo && $det->insumo->es_retornable)))
                                             <li class="flex items-center justify-between p-2 rounded-lg bg-white border border-red-100">
-                                                <div>
-                                                    <span class="font-semibold text-slate-900">{{ $det->equipo->nombre ?? $det->insumo->nombre }}</span>
-                                                    <span class="text-slate-400 font-mono text-[11px]">({{ $det->equipo->codigo_barras ?? $det->insumo->codigo_barras }})</span>
+                                                <div class="flex items-center gap-2 min-w-0">
+                                                    @if($det->equipo)
+                                                        <x-equipo-foto-miniatura :equipo="$det->equipo" tamano="sm" />
+                                                    @endif
+                                                    <div class="min-w-0">
+                                                        <span class="font-semibold text-slate-900">{{ $det->equipo->nombre ?? $det->insumo->nombre }}</span>
+                                                        <span class="text-slate-400 font-mono text-[11px]">({{ $det->equipo->codigo_barras ?? $det->insumo->codigo_barras }})</span>
+                                                    </div>
                                                 </div>
                                                 <div class="text-right">
                                                     <span class="text-slate-500">Pendiente: </span>
@@ -1339,6 +1351,9 @@ new #[Layout('layouts.app')] class extends Component
                                                     value="{{ $det->id }}"
                                                     class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                                                 />
+                                                @if($det->equipo)
+                                                    <x-equipo-foto-miniatura :equipo="$det->equipo" tamano="sm" />
+                                                @endif
                                                 <div>
                                                     <span class="font-medium text-slate-900">{{ $det->equipo->nombre ?? $det->insumo->nombre }}</span>
                                                     <span class="text-slate-400 font-mono text-[10px]">({{ $det->equipo->codigo_barras ?? $det->insumo->codigo_barras }})</span>
@@ -1729,18 +1744,21 @@ new #[Layout('layouts.app')] class extends Component
                         @if($cat['equipos']->isNotEmpty() || $cat['insumos']->isNotEmpty())
                             <div class="border border-slate-200 rounded-lg bg-white p-2 max-h-40 overflow-y-auto divide-y divide-slate-100 shadow-2xs">
                                 @foreach($cat['equipos'] as $eq)
-                                    <div class="py-1.5 px-2 flex items-center justify-between hover:bg-slate-50 text-xs">
-                                        <div class="flex-1 min-w-0 pr-2">
-                                            <span class="font-semibold text-slate-800">{{ $eq->nombre }}</span>
-                                            <span class="text-slate-400 text-[10px] ml-1">({{ $eq->codigo_barras }} · Serie: {{ $eq->numero_serie }})</span>
-                                            <span class="text-[9px] bg-emerald-100 text-emerald-800 border border-emerald-300 px-1.5 py-0.5 rounded font-semibold ml-1">
-                                                Disponible
-                                            </span>
-                                            @if($eq->bloqueado_para_estudiante)
-                                                <span class="text-[9px] bg-amber-100 text-amber-800 border border-amber-300 px-1.5 py-0.5 rounded font-bold ml-1" title="Stock protegido para dictado de clases docentes (CP-25)">
-                                                    ⚠️ {{ $eq->motivo_bloqueo }}
+                                    <div class="py-1.5 px-2 flex items-center justify-between gap-2 hover:bg-slate-50 text-xs">
+                                        <div class="flex items-center gap-2 flex-1 min-w-0 pr-2">
+                                            <x-equipo-foto-miniatura :equipo="$eq" tamano="sm" />
+                                            <div class="min-w-0">
+                                                <span class="font-semibold text-slate-800">{{ $eq->nombre }}</span>
+                                                <span class="text-slate-400 text-[10px] ml-1">({{ $eq->codigo_barras }} · Serie: {{ $eq->numero_serie }})</span>
+                                                <span class="text-[9px] bg-emerald-100 text-emerald-800 border border-emerald-300 px-1.5 py-0.5 rounded font-semibold ml-1">
+                                                    Disponible
                                                 </span>
-                                            @endif
+                                                @if($eq->bloqueado_para_estudiante)
+                                                    <span class="text-[9px] bg-amber-100 text-amber-800 border border-amber-300 px-1.5 py-0.5 rounded font-bold ml-1" title="Stock protegido para dictado de clases docentes (CP-25)">
+                                                        ⚠️ {{ $eq->motivo_bloqueo }}
+                                                    </span>
+                                                @endif
+                                            </div>
                                         </div>
                                         <button
                                             type="button"
