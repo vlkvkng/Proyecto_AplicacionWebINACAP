@@ -76,6 +76,7 @@ class SeguridadFase1Test extends TestCase
     {
         $this->app->detectEnvironment(fn () => 'production');
         Config::set('app.env', 'production');
+        Config::set('app.force_https', true);
 
         $this->get('http://localhost/')
             ->assertRedirect('https://localhost');

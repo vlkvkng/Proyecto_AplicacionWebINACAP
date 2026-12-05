@@ -429,9 +429,10 @@ class CatalogoEquiposCategoriasYHojaVidaTest extends TestCase
         Storage::fake('public');
         $equipo = Equipo::where('codigo_barras', 'EQ-NB-LNV-T14-01')->firstOrFail();
         $cantidad = Equipo::count();
+        $png = (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', true);
 
         Volt::actingAs($this->panolero)->test('pages.equipos.index')->call('abrirModalEditar', $equipo->id)
-            ->set('fotografia', UploadedFile::fake()->image('ficha.jpg'))->call('guardarEquipo')->assertHasNoErrors();
+            ->set('fotografia', UploadedFile::fake()->createWithContent('ficha.png', $png))->call('guardarEquipo')->assertHasNoErrors();
 
         Storage::disk('public')->assertExists($equipo->fresh()->fotografia);
         $this->assertDatabaseHas('documentos', ['documentable_type' => Equipo::class, 'documentable_id' => $equipo->id, 'ruta' => $equipo->fresh()->fotografia, 'subido_por' => $this->panolero->id]);
