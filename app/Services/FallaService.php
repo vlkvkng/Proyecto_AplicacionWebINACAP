@@ -74,6 +74,14 @@ class FallaService
         }
 
         $tipoItem = $datos['tipo_item'] ?? null;
+        $severidadRaw = strtolower(trim((string) ($datos['severidad'] ?? 'media')));
+        $severidad = $severidadRaw !== '' ? $severidadRaw : 'media';
+        if (! array_key_exists($severidad, Falla::SEVERIDADES)) {
+            throw ValidationException::withMessages([
+                'severidad' => 'El nivel de severidad indicado no es válido.',
+            ]);
+        }
+
         $equipoId = ! empty($datos['equipo_id']) ? (int) $datos['equipo_id'] : null;
         $insumoId = ! empty($datos['insumo_id']) ? (int) $datos['insumo_id'] : null;
         $ubicacionId = ! empty($datos['ubicacion_id']) ? (int) $datos['ubicacion_id'] : null;
@@ -105,7 +113,7 @@ class FallaService
             }
         }
 
-        return DB::transaction(function () use ($informante, $equipoId, $insumoId, $ubicacionId, $tipoDestino, $edificioDestino, $espacioDestino, $descripcionLimpia) {
+        return DB::transaction(function () use ($informante, $equipoId, $insumoId, $ubicacionId, $tipoDestino, $edificioDestino, $espacioDestino, $descripcionLimpia, $severidad) {
             if ($equipoId !== null) {
                 /** @var Equipo $equipo */
                 $equipo = Equipo::where('id', $equipoId)->lockForUpdate()->firstOrFail();
@@ -134,6 +142,7 @@ class FallaService
                 'descripcion' => $descripcionLimpia,
                 'fecha_reporte' => now(),
                 'estado' => 'reportada',
+                'severidad' => $severidad,
             ]);
 
             // Generar documento PDF institucional
@@ -187,6 +196,8 @@ class FallaService
                     : $falla->descripcion,
             ]);
 
+            $this->regenerarPdfSiExiste($falla);
+
             $equipo = $falla->equipo;
 
             if ($nuevoEstado === 'resuelta') {
@@ -215,7 +226,11 @@ class FallaService
                         ]);
 
                         // Vincular el documento de la falla a la propuesta si existe
-                        $docFalla = $falla->documentos()->first();
+                        $docFalla = $falla->documentos()
+                            ->where('ruta', 'like', 'incidencias/%')
+                            ->latest('id')
+                            ->first()
+                            ?? $falla->documentos()->latest('id')->first();
                         if ($docFalla) {
                             Documento::create([
                                 'tipo' => 'informe_tecnico',
@@ -238,5 +253,44 @@ class FallaService
 
             return $falla->fresh(['equipo', 'reportador', 'atendedor']);
         });
+    }
+
+    /**
+     * Regenera el informe PDF institucional cuando la falla ya posee un archivo generado
+     * en incidencias/, manteniendo sincronizado su hash SHA-256 en todos los vínculos.
+     */
+    public function regenerarPdfSiExiste(Falla $falla): ?Documento
+    {
+        $documento = $falla->documentos()
+            ->where('ruta', 'like', 'incidencias/%')
+            ->latest('id')
+            ->first();
+
+        if (! $documento) {
+            return null;
+        }
+
+        $fallaActualizada = $falla->fresh([
+            'equipo.ubicacion.carrera',
+            'insumo.ubicacion.carrera',
+            'ubicacion.carrera',
+            'reportador',
+            'atendedor',
+            'mantenimientos.proveedor',
+        ]);
+
+        if (! $fallaActualizada) {
+            return null;
+        }
+
+        $pdfContent = app(PdfService::class)->generarReporteIncidencia($fallaActualizada);
+        Storage::disk($documento->disco())->put($documento->ruta, $pdfContent);
+        $nuevoHash = hash('sha256', $pdfContent);
+
+        Documento::where('ruta', $documento->ruta)->update([
+            'hash_sha256' => $nuevoHash,
+        ]);
+
+        return $documento->fresh();
     }
 }

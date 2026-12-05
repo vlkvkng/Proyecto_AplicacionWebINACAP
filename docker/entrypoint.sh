@@ -4,6 +4,7 @@ umask 002
 
 # Asegurar existencia de directorios críticos de almacenamiento y cache
 mkdir -p /var/www/html/storage/framework/cache/data \
+         /var/www/html/storage/framework/dompdf \
          /var/www/html/storage/framework/sessions \
          /var/www/html/storage/framework/views \
          /var/www/html/storage/logs \

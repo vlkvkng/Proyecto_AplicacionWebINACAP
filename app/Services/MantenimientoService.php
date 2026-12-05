@@ -121,6 +121,7 @@ class MantenimientoService
                 $mantenimiento->falla->update([
                     'estado' => 'en_reparacion',
                 ]);
+                app(FallaService::class)->regenerarPdfSiExiste($mantenimiento->falla);
             }
 
             return $mantenimiento->fresh(['equipo', 'proveedor', 'falla']);
@@ -194,6 +195,7 @@ class MantenimientoService
                             'atendida_por' => $subidorId,
                             'descripcion' => $mantenimiento->falla->descripcion."\n\n[Resolución por Mantenimiento ".now()->toDateTimeString()."]: Intervención correctiva #MANT-{$mantenimiento->id} finalizada con veredicto operativo conforme.",
                         ]);
+                        app(FallaService::class)->regenerarPdfSiExiste($mantenimiento->falla);
                     }
 
                     // Declarar equipo operativo y disponible si no tiene otras fallas activas
@@ -257,6 +259,7 @@ class MantenimientoService
                             'estado' => 'derivada_a_baja',
                             'atendida_por' => $subidorId,
                         ]);
+                        app(FallaService::class)->regenerarPdfSiExiste($mantenimiento->falla);
                     }
 
                     // Si se cargó informe técnico, también se vincula polimórficamente a la baja

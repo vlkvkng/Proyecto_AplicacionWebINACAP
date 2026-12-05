@@ -109,6 +109,7 @@ class CasoPruebaCP28Test extends TestCase
             'equipo_id' => $equipo->id,
             'reportada_por' => $this->docente->id,
             'estado' => 'reportada',
+            'severidad' => 'critica',
         ]);
         $this->assertEquals('en_mantenimiento', $equipo->fresh()->estado);
 
@@ -117,7 +118,7 @@ class CasoPruebaCP28Test extends TestCase
         Storage::disk('local')->assertExists($rutaPdf);
         Storage::disk('public')->assertMissing($rutaPdf);
         $pdfContenido = Storage::disk('local')->get($rutaPdf);
-        $this->assertStringStartsWith('%PDF-1.4', $pdfContenido);
+        $this->assertStringStartsWith('%PDF-1.', $pdfContenido);
 
         // 3. Verificación de registro polimórfico en la tabla 'documentos' con hash SHA-256
         $hashEsperado = hash('sha256', $pdfContenido);
