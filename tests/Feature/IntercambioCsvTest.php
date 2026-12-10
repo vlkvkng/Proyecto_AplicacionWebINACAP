@@ -656,18 +656,27 @@ class IntercambioCsvTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors(['hasta']);
     }
 
-    public function test_proveedores_exportados_respetan_area_y_rubro_incluyendo_ambos(): void
+    public function test_proveedores_exportados_respetan_area_y_rubro_incluyendo_todos_los_rubros(): void
     {
         $this->actingAs(User::factory()->admin()->create());
         $robotica = AreaProveedor::where('nombre', 'Robótica')->firstOrFail();
         $primero = Proveedor::create(['razon_social' => 'Proveedor ambos robótica', 'rut' => '76.123.456-7', 'correo' => 'ambos@example.com', 'tipo' => 'ambos', 'activo' => true]);
         $primero->areas()->attach($robotica);
+        $equipos = Proveedor::create(['razon_social' => 'Proveedor equipos robótica', 'rut' => '76.345.678-9', 'correo' => 'equipos@example.com', 'tipo' => 'equipos', 'activo' => true]);
+        $equipos->areas()->attach($robotica);
         Proveedor::create(['razon_social' => 'Proveedor sin área', 'rut' => '76.234.567-8', 'correo' => 'otro@example.com', 'tipo' => 'insumos', 'activo' => true]);
 
         $contenido = $this->get('/datos/proveedores/exportar?tipo=insumos&area_id='.$robotica->id)->assertOk()->streamedContent();
 
         $this->assertStringContainsString('Proveedor ambos robótica', $contenido);
+        $this->assertStringNotContainsString('Proveedor equipos robótica', $contenido);
         $this->assertStringNotContainsString('Proveedor sin área', $contenido);
+
+        $contenidoEquipos = $this->get('/datos/proveedores/exportar?tipo=equipos&area_id='.$robotica->id)->assertOk()->streamedContent();
+
+        $this->assertStringContainsString('Proveedor ambos robótica', $contenidoEquipos);
+        $this->assertStringContainsString('Proveedor equipos robótica', $contenidoEquipos);
+        $this->assertStringNotContainsString('Proveedor sin área', $contenidoEquipos);
     }
 
     public function test_claves_compuestas_de_modelos_no_se_confunden_por_separadores_en_los_nombres(): void

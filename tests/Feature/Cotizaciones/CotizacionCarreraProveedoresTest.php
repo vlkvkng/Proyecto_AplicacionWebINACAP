@@ -175,7 +175,7 @@ class CotizacionCarreraProveedoresTest extends TestCase
         Queue::assertPushed(DespacharCotizacionJob::class);
     }
 
-    public function test_modal_nueva_solicitud_solo_lista_proveedores_de_insumos_y_ambos_excluyendo_mantenimiento(): void
+    public function test_modal_nueva_solicitud_solo_lista_proveedores_de_insumos_y_ambos_excluyendo_otros_rubros(): void
     {
         $service = app(ProveedorService::class);
 
@@ -215,6 +215,15 @@ class CotizacionCarreraProveedoresTest extends TestCase
             'carreras_ids' => [],
         ]);
 
+        $provEquipos = $service->registrarProveedor([
+            'razon_social' => 'Equipos de Laboratorio Austral SpA',
+            'rut' => '76.105.105-5',
+            'correo' => 'ventas@equiposlab.cl',
+            'tipo' => 'equipos',
+            'activo' => true,
+            'carreras_ids' => [$this->carreraInformatica->id],
+        ]);
+
         $this->actingAs($this->admin);
 
         $component = Volt::test('pages.cotizaciones.index')
@@ -223,15 +232,76 @@ class CotizacionCarreraProveedoresTest extends TestCase
             ->assertSet('mostrarModalSolicitud', true)
             ->assertSee('Insumos y Redes Austral SpA')
             ->assertSee('Comercializadora Integral SpA')
-            ->assertSee('Ambos rubros')
+            ->assertSee('Todos los rubros')
             ->assertDontSee('Servicio Tecnico Carrera SpA')
-            ->assertDontSee('Soporte General Mantencion Ltda');
+            ->assertDontSee('Soporte General Mantencion Ltda')
+            ->assertDontSee('Equipos de Laboratorio Austral SpA');
 
         $seleccionados = $component->get('proveedoresSeleccionados');
         $this->assertContains((string) $provInsumos->id, $seleccionados);
         $this->assertContains((string) $provAmbos->id, $seleccionados);
         $this->assertNotContains((string) $provMantCarrera->id, $seleccionados);
         $this->assertNotContains((string) $provMantGeneral->id, $seleccionados);
+        $this->assertNotContains((string) $provEquipos->id, $seleccionados);
+    }
+
+    public function test_modal_nueva_solicitud_de_equipos_lista_solo_proveedores_de_equipos_y_ambos(): void
+    {
+        $service = app(ProveedorService::class);
+
+        $provEquipos = $service->registrarProveedor([
+            'razon_social' => 'Equipos de Laboratorio Austral SpA',
+            'rut' => '76.105.105-5',
+            'correo' => 'ventas@equiposlab.cl',
+            'tipo' => 'equipos',
+            'activo' => true,
+            'carreras_ids' => [$this->carreraInformatica->id],
+        ]);
+
+        $provAmbos = $service->registrarProveedor([
+            'razon_social' => 'Comercializadora Integral SpA',
+            'rut' => '76.102.102-2',
+            'correo' => 'integral@comercial.cl',
+            'tipo' => 'ambos',
+            'activo' => true,
+            'carreras_ids' => [],
+        ]);
+
+        $provInsumos = $service->registrarProveedor([
+            'razon_social' => 'Insumos y Redes Austral SpA',
+            'rut' => '76.101.101-1',
+            'correo' => 'insumos@austral.cl',
+            'tipo' => 'insumos',
+            'activo' => true,
+            'carreras_ids' => [$this->carreraInformatica->id],
+        ]);
+
+        $service->registrarProveedor([
+            'razon_social' => 'Servicio Tecnico Carrera SpA',
+            'rut' => '76.103.103-3',
+            'correo' => 'mantcarrera@st.cl',
+            'tipo' => 'mantenimiento',
+            'activo' => true,
+            'carreras_ids' => [$this->carreraInformatica->id],
+        ]);
+
+        $this->actingAs($this->admin);
+
+        $component = Volt::test('pages.cotizaciones.index')
+            ->set('carrera_id', $this->carreraInformatica->id)
+            ->set('tipo', 'equipos')
+            ->call('abrirModalSolicitud')
+            ->assertSet('mostrarModalSolicitud', true)
+            ->assertSee('Equipos de Laboratorio Austral SpA')
+            ->assertSee('Comercializadora Integral SpA')
+            ->assertSee('Todos los rubros')
+            ->assertDontSee('Insumos y Redes Austral SpA')
+            ->assertDontSee('Servicio Tecnico Carrera SpA');
+
+        $seleccionados = $component->get('proveedoresSeleccionados');
+        $this->assertContains((string) $provEquipos->id, $seleccionados);
+        $this->assertContains((string) $provAmbos->id, $seleccionados);
+        $this->assertNotContains((string) $provInsumos->id, $seleccionados);
     }
 
     public function test_precarga_queda_vacia_si_carrera_solo_tiene_proveedores_de_mantenimiento(): void
@@ -254,7 +324,7 @@ class CotizacionCarreraProveedoresTest extends TestCase
             ->call('abrirModalSolicitud')
             ->assertSet('proveedoresSeleccionados', [])
             ->assertDontSee('Mantencion Exclusiva Inf Ltda')
-            ->assertSee('No hay proveedores activos de insumos (o ambos rubros)');
+            ->assertSee('No hay proveedores activos de insumos (o todos los rubros)');
     }
 
     public function test_modal_cargar_cotizacion_solo_lista_proveedores_notificados_en_la_solicitud(): void
@@ -341,6 +411,77 @@ class CotizacionCarreraProveedoresTest extends TestCase
         Volt::test('pages.cotizaciones.index')
             ->assertSee('Solicitud borrador sin envios')
             ->assertDontSee('+ Cargar Cotización');
+    }
+
+    public function test_backend_permite_proveedores_de_equipos_y_ambos_en_solicitud_de_equipos(): void
+    {
+        Queue::fake();
+
+        $proveedorService = app(ProveedorService::class);
+        $cotizacionService = app(CotizacionService::class);
+
+        $provEquipos = $proveedorService->registrarProveedor([
+            'razon_social' => 'Equipos Permitidos SpA',
+            'rut' => '76.404.404-4',
+            'correo' => 'ok@equipos.cl',
+            'tipo' => 'equipos',
+            'activo' => true,
+        ]);
+
+        $provAmbos = $proveedorService->registrarProveedor([
+            'razon_social' => 'Integral Permitido SpA',
+            'rut' => '76.405.405-5',
+            'correo' => 'ok@integral.cl',
+            'tipo' => 'ambos',
+            'activo' => true,
+        ]);
+
+        $provInsumos = $proveedorService->registrarProveedor([
+            'razon_social' => 'Insumos Prohibidos SpA',
+            'rut' => '76.406.406-6',
+            'correo' => 'no@insumos.cl',
+            'tipo' => 'insumos',
+            'activo' => true,
+        ]);
+
+        $provMantenimiento = $proveedorService->registrarProveedor([
+            'razon_social' => 'Mantenimiento Prohibido Equipos SpA',
+            'rut' => '76.407.407-7',
+            'correo' => 'no@mantenimiento.cl',
+            'tipo' => 'mantenimiento',
+            'activo' => true,
+        ]);
+
+        $solicitud = $cotizacionService->crearSolicitudCotizacion([
+            'carrera_id' => $this->carreraInformatica->id,
+            'tipo' => 'equipos',
+            'descripcion' => 'Adquisición de estaciones de trabajo para laboratorio',
+        ], $this->admin);
+
+        foreach ([$provInsumos, $provMantenimiento] as $proveedorInvalido) {
+            try {
+                $cotizacionService->despacharSolicitudProveedores($solicitud, [$proveedorInvalido->id]);
+                $this->fail('Debió rechazar el despacho a un proveedor de rubro distinto de equipos.');
+            } catch (ValidationException $e) {
+                $this->assertArrayHasKey('proveedores', $e->errors());
+            }
+        }
+
+        $cotizacionService->despacharSolicitudProveedores($solicitud, [$provEquipos->id, $provAmbos->id]);
+
+        $cotizacionService->registrarCotizacion($solicitud->fresh(), $provEquipos, 250000, now()->toDateString());
+        $cotizacionService->registrarCotizacion($solicitud->fresh(), $provAmbos, 300000, now()->toDateString());
+
+        $this->assertDatabaseHas('cotizaciones', [
+            'solicitud_cotizacion_id' => $solicitud->id,
+            'proveedor_id' => $provEquipos->id,
+            'monto_total' => 250000,
+        ]);
+        $this->assertDatabaseHas('cotizaciones', [
+            'solicitud_cotizacion_id' => $solicitud->id,
+            'proveedor_id' => $provAmbos->id,
+            'monto_total' => 300000,
+        ]);
     }
 
     public function test_backend_rechaza_despacho_mantenimiento_y_registro_de_proveedor_no_notificado(): void

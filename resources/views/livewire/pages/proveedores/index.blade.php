@@ -125,6 +125,8 @@ new #[Layout('layouts.app')] class extends Component
         if ($this->filtroTipo !== '') {
             if ($this->filtroTipo === 'insumos') {
                 $query->whereIn('tipo', ['insumos', 'ambos']);
+            } elseif ($this->filtroTipo === 'equipos') {
+                $query->whereIn('tipo', ['equipos', 'ambos']);
             } elseif ($this->filtroTipo === 'mantenimiento') {
                 $query->whereIn('tipo', ['mantenimiento', 'ambos']);
             } else {
@@ -247,10 +249,10 @@ new #[Layout('layouts.app')] class extends Component
                         wire:model.live="filtroTipo"
                         class="w-full border-gray-300 rounded-md shadow-sm text-sm focus:border-red-500 focus:ring-red-500"
                     >
-                        <option value="">Todos los rubros</option>
-                        <option value="insumos">Insumos y Materiales</option>
-                        <option value="mantenimiento">Mantenimiento y Reparación</option>
-                        <option value="ambos">Ambos Rubros</option>
+                        <option value="">Cualquier rubro</option>
+                        @foreach(Proveedor::TIPOS as $valor => $etiqueta)
+                            <option value="{{ $valor }}">{{ $etiqueta }}</option>
+                        @endforeach
                     </select>
                 </div>
                 <div>
@@ -303,10 +305,12 @@ new #[Layout('layouts.app')] class extends Component
                                 <td class="px-4 py-3">
                                     @if($p->tipo === 'insumos')
                                         <span class="px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-800">Insumos</span>
+                                    @elseif($p->tipo === 'equipos')
+                                        <span class="px-2 py-0.5 rounded text-xs font-medium bg-cyan-100 text-cyan-800">Equipos</span>
                                     @elseif($p->tipo === 'mantenimiento')
                                         <span class="px-2 py-0.5 rounded text-xs font-medium bg-purple-100 text-purple-800">Mantenimiento</span>
                                     @else
-                                        <span class="px-2 py-0.5 rounded text-xs font-medium bg-teal-100 text-teal-800">Insumos & Mant.</span>
+                                        <span class="px-2 py-0.5 rounded text-xs font-medium bg-teal-100 text-teal-800">Todos los rubros</span>
                                     @endif
                                 </td>
                                 <td class="px-4 py-3">
@@ -422,9 +426,9 @@ new #[Layout('layouts.app')] class extends Component
                             <div>
                                 <label class="block text-xs font-semibold text-gray-700 uppercase">Rubro Comercial *</label>
                                 <select wire:model="tipo" class="w-full border-gray-300 rounded-md shadow-sm text-sm">
-                                    <option value="insumos">Insumos y Materiales</option>
-                                    <option value="mantenimiento">Mantenimiento y Reparación</option>
-                                    <option value="ambos">Ambos Rubros</option>
+                                    @foreach(Proveedor::TIPOS as $valor => $etiqueta)
+                                        <option value="{{ $valor }}">{{ $etiqueta }}</option>
+                                    @endforeach
                                 </select>
                                 @error('tipo') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
                             </div>

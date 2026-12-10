@@ -125,7 +125,7 @@ class ExportacionCsvService
             }
         } elseif ($modulo === 'proveedores') {
             if ($filtros['tipo'] ?? null) {
-                $query->whereIn('tipo', in_array($filtros['tipo'], ['insumos', 'mantenimiento'], true) ? [$filtros['tipo'], 'ambos'] : [$filtros['tipo']]);
+                $query->whereIn('tipo', in_array($filtros['tipo'], ['insumos', 'equipos', 'mantenimiento'], true) ? [$filtros['tipo'], 'ambos'] : [$filtros['tipo']]);
             }
             $query->when($filtros['area_id'] ?? null, fn ($consulta, $id) => $consulta->whereHas('areas', fn ($area) => $area->where('areas_proveedor.id', $id)));
             $query->when($filtros['carrera_id'] ?? null, fn ($consulta, $id) => $consulta->where(fn ($carrera) => $carrera->whereHas('carreras', fn ($relacion) => $relacion->where('carreras.id', $id))->orDoesntHave('carreras')));

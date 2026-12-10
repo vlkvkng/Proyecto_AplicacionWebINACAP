@@ -19,7 +19,7 @@ class ProveedorService
      *     rut: string,
      *     correo: string,
      *     telefono?: ?string,
-     *     tipo: 'insumos'|'mantenimiento'|'ambos',
+     *     tipo: 'insumos'|'equipos'|'mantenimiento'|'ambos',
      *     activo?: bool
      * } $datos
      */
@@ -103,7 +103,7 @@ class ProveedorService
     /**
      * Lista proveedores con filtros opcionales de rubro comercial y estado activo (CP-16).
      *
-     * @param  'insumos'|'mantenimiento'|'ambos'|null  $tipo
+     * @param  'insumos'|'equipos'|'mantenimiento'|'ambos'|null  $tipo
      */
     public function listarProveedores(?string $tipo = null, ?bool $soloActivos = true): Collection
     {
@@ -112,6 +112,8 @@ class ProveedorService
         if ($tipo !== null && $tipo !== '') {
             if ($tipo === 'insumos') {
                 $query->whereIn('tipo', ['insumos', 'ambos']);
+            } elseif ($tipo === 'equipos') {
+                $query->whereIn('tipo', ['equipos', 'ambos']);
             } elseif ($tipo === 'mantenimiento') {
                 $query->whereIn('tipo', ['mantenimiento', 'ambos']);
             } else {
@@ -207,9 +209,9 @@ class ProveedorService
             $errores['correo'] = 'El formato del correo electrónico no es válido.';
         }
 
-        $tiposValidos = ['insumos', 'mantenimiento', 'ambos'];
+        $tiposValidos = array_keys(Proveedor::TIPOS);
         if (empty($datos['tipo']) || ! in_array($datos['tipo'], $tiposValidos, true)) {
-            $errores['tipo'] = 'La clasificación del proveedor debe ser "insumos", "mantenimiento" o "ambos".';
+            $errores['tipo'] = 'La clasificación del proveedor debe ser "insumos", "equipos", "mantenimiento" o "ambos".';
         }
 
         if (! empty($errores)) {

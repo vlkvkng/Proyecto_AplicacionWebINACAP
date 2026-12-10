@@ -147,6 +147,8 @@ new #[Layout('layouts.app')] class extends Component
 
         if ($tipo === 'mantenimiento') {
             $query->paraMantenimiento();
+        } elseif ($tipo === 'equipos') {
+            $query->paraEquipos();
         } else {
             $query->paraInsumos();
         }
@@ -760,7 +762,7 @@ new #[Layout('layouts.app')] class extends Component
                                             @endif
                                             @if($prov->tipo === 'ambos')
                                                 <span class="px-1.5 py-0.5 rounded text-[10px] bg-teal-100 text-teal-800 font-semibold">
-                                                    Ambos rubros
+                                                    Todos los rubros
                                                 </span>
                                             @endif
                                             @if($prov->carreras->isNotEmpty())
@@ -777,9 +779,11 @@ new #[Layout('layouts.app')] class extends Component
                                 @empty
                                     <p class="text-xs text-amber-700 p-2">
                                         @if($tipo === 'mantenimiento')
-                                            No hay proveedores activos de mantenimiento (o ambos rubros) asociados a esta carrera ni proveedores generales.
+                                            No hay proveedores activos de mantenimiento (o todos los rubros) asociados a esta carrera ni proveedores generales.
+                                        @elseif($tipo === 'equipos')
+                                            No hay proveedores activos de equipos (o todos los rubros) asociados a esta carrera ni proveedores generales.
                                         @else
-                                            No hay proveedores activos de insumos (o ambos rubros) asociados a esta carrera ni proveedores generales.
+                                            No hay proveedores activos de insumos (o todos los rubros) asociados a esta carrera ni proveedores generales.
                                         @endif
                                     </p>
                                 @endforelse
@@ -874,7 +878,7 @@ new #[Layout('layouts.app')] class extends Component
                             $solicitudActiva = $this->solicitudIdParaCotizacion
                                 ? SolicitudCotizacion::with(['envios.proveedor', 'cotizaciones'])->find($this->solicitudIdParaCotizacion)
                                 : null;
-                            $rubrosPermitidos = $solicitudActiva ? $solicitudActiva->rubrosProveedorPermitidos() : ['insumos', 'ambos'];
+                            $rubrosPermitidos = $solicitudActiva ? $solicitudActiva->rubrosProveedorPermitidos() : array_keys(Proveedor::TIPOS);
                             $proveedoresNotificados = $solicitudActiva
                                 ? $solicitudActiva->envios
                                     ->pluck('proveedor')
@@ -897,7 +901,13 @@ new #[Layout('layouts.app')] class extends Component
                             </select>
                             @if($proveedoresNotificados->isEmpty())
                                 <p class="text-[11px] text-amber-700 mt-1">
-                                    {{ $solicitudActiva?->esMantenimiento() ? 'No hay proveedores de mantenimiento o ambos rubros notificados para esta solicitud.' : 'No hay proveedores de insumos o ambos rubros notificados para esta solicitud.' }}
+                                    @if($solicitudActiva?->esMantenimiento())
+                                        No hay proveedores de mantenimiento o habilitados para todos los rubros notificados para esta solicitud.
+                                    @elseif($solicitudActiva?->esEquipos())
+                                        No hay proveedores de equipos o habilitados para todos los rubros notificados para esta solicitud.
+                                    @else
+                                        No hay proveedores de insumos o habilitados para todos los rubros notificados para esta solicitud.
+                                    @endif
                                 </p>
                             @endif
                             @error('proveedorCotizacionId') <span class="text-xs text-red-600">{{ $message }}</span> @enderror

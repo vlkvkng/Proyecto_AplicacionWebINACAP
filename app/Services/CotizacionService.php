@@ -130,9 +130,7 @@ class CotizacionService
         $rubrosPermitidos = $solicitud->rubrosProveedorPermitidos();
         if ($proveedores->contains(fn (Proveedor $p): bool => ! in_array($p->tipo, $rubrosPermitidos, true))) {
             throw ValidationException::withMessages([
-                'proveedores' => $solicitud->esMantenimiento()
-                    ? 'Solo se pueden notificar proveedores de rubro Mantenimiento o Ambos rubros.'
-                    : 'Solo se pueden notificar proveedores de rubro Insumos o Ambos rubros.',
+                'proveedores' => 'Solo se pueden notificar '.$this->descripcionRubroProveedor($solicitud).'.',
             ]);
         }
 
@@ -233,9 +231,7 @@ class CotizacionService
         $rubrosPermitidos = $solicitud->rubrosProveedorPermitidos();
         if (! $proveedor->activo || ! in_array($proveedor->tipo, $rubrosPermitidos, true)) {
             throw ValidationException::withMessages([
-                'proveedorCotizacionId' => $solicitud->esMantenimiento()
-                    ? 'Solo se pueden registrar cotizaciones de proveedores activos de rubro Mantenimiento o Ambos rubros.'
-                    : 'Solo se pueden registrar cotizaciones de proveedores activos de rubro Insumos o Ambos rubros.',
+                'proveedorCotizacionId' => 'Solo se pueden registrar cotizaciones de proveedores activos '.$this->descripcionRubroProveedor($solicitud).'.',
             ]);
         }
 
@@ -376,6 +372,15 @@ class CotizacionService
 
             return $adjudicacion->load('cotizacion.proveedor', 'adjudicador');
         });
+    }
+
+    protected function descripcionRubroProveedor(SolicitudCotizacion $solicitud): string
+    {
+        return match ($solicitud->tipo) {
+            'mantenimiento' => 'de rubro Mantenimiento o habilitados para todos los rubros',
+            'equipos' => 'de rubro Equipos o habilitados para todos los rubros',
+            default => 'de rubro Insumos o habilitados para todos los rubros',
+        };
     }
 
     /**

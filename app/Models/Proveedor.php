@@ -11,6 +11,13 @@ class Proveedor extends Model
 {
     use HasFactory;
 
+    public const TIPOS = [
+        'insumos' => 'Insumos y Materiales',
+        'equipos' => 'Equipos y Hardware',
+        'mantenimiento' => 'Mantenimiento y Reparación',
+        'ambos' => 'Todos los rubros',
+    ];
+
     protected $table = 'proveedores';
 
     protected $fillable = [
@@ -81,5 +88,10 @@ class Proveedor extends Model
     public function scopeParaInsumos($query)
     {
         return $query->where('activo', true)->whereIn('tipo', ['insumos', 'ambos']);
+    }
+
+    public function scopeParaEquipos($query)
+    {
+        return $query->where('activo', true)->whereIn('tipo', ['equipos', 'ambos']);
     }
 }

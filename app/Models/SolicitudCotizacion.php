@@ -45,6 +45,11 @@ class SolicitudCotizacion extends Model
         return $this->tipo === 'mantenimiento';
     }
 
+    public function esEquipos(): bool
+    {
+        return $this->tipo === 'equipos';
+    }
+
     /**
      * Rubros de proveedor habilitados para responder esta solicitud.
      *
@@ -52,9 +57,11 @@ class SolicitudCotizacion extends Model
      */
     public function rubrosProveedorPermitidos(): array
     {
-        return $this->esMantenimiento()
-            ? ['mantenimiento', 'ambos']
-            : ['insumos', 'ambos'];
+        return match ($this->tipo) {
+            'mantenimiento' => ['mantenimiento', 'ambos'],
+            'equipos' => ['equipos', 'ambos'],
+            default => ['insumos', 'ambos'],
+        };
     }
 
     public function carrera(): BelongsTo

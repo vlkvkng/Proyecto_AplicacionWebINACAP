@@ -59,6 +59,25 @@ class CasoPruebaCP16Test extends TestCase
         ]);
     }
 
+    public function test_registra_proveedor_de_equipos_correctamente(): void
+    {
+        $proveedor = $this->proveedorService->registrarProveedor([
+            'razon_social' => 'Equipamiento Técnico del Sur SpA',
+            'rut' => '77.654.321-8',
+            'correo' => 'ventas@equipamientosur.cl',
+            'telefono' => '+56 45 222 3344',
+            'tipo' => 'equipos',
+            'activo' => true,
+        ]);
+
+        $this->assertInstanceOf(Proveedor::class, $proveedor);
+        $this->assertDatabaseHas('proveedores', [
+            'id' => $proveedor->id,
+            'tipo' => 'equipos',
+            'activo' => true,
+        ]);
+    }
+
     public function test_rechaza_proveedor_con_rut_duplicado(): void
     {
         $this->proveedorService->registrarProveedor([
@@ -113,17 +132,33 @@ class CasoPruebaCP16Test extends TestCase
             'tipo' => 'ambos',
         ]);
 
+        $pEquipos = $this->proveedorService->registrarProveedor([
+            'razon_social' => 'Equipos y Laboratorios SpA',
+            'rut' => '70.004.004-4',
+            'correo' => 'ventas@equiposlab.cl',
+            'tipo' => 'equipos',
+        ]);
+
         // Filtrar por insumos: debe traer pInsumos y pAmbos
         $filtroInsumos = $this->proveedorService->listarProveedores('insumos');
         $this->assertTrue($filtroInsumos->contains('id', $pInsumos->id));
         $this->assertTrue($filtroInsumos->contains('id', $pAmbos->id));
         $this->assertFalse($filtroInsumos->contains('id', $pMant->id));
+        $this->assertFalse($filtroInsumos->contains('id', $pEquipos->id));
 
         // Filtrar por mantenimiento: debe traer pMant y pAmbos
         $filtroMant = $this->proveedorService->listarProveedores('mantenimiento');
         $this->assertTrue($filtroMant->contains('id', $pMant->id));
         $this->assertTrue($filtroMant->contains('id', $pAmbos->id));
         $this->assertFalse($filtroMant->contains('id', $pInsumos->id));
+        $this->assertFalse($filtroMant->contains('id', $pEquipos->id));
+
+        // Filtrar por equipos: debe traer pEquipos y pAmbos
+        $filtroEquipos = $this->proveedorService->listarProveedores('equipos');
+        $this->assertTrue($filtroEquipos->contains('id', $pEquipos->id));
+        $this->assertTrue($filtroEquipos->contains('id', $pAmbos->id));
+        $this->assertFalse($filtroEquipos->contains('id', $pInsumos->id));
+        $this->assertFalse($filtroEquipos->contains('id', $pMant->id));
     }
 
     public function test_alterna_estado_activo_inactivo(): void
