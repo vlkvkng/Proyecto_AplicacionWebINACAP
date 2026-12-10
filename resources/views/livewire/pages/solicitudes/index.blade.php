@@ -479,7 +479,7 @@ new #[Layout('layouts.app')] class extends Component
     public function solicitudes()
     {
         $query = CarreraScope::filtrarSolicitudes(
-            SolicitudMaterial::with(['detalles.insumo', 'detalles.equipo', 'entregas.devoluciones'])
+            SolicitudMaterial::with(['detalles.insumo', 'detalles.equipo', 'entregas.devoluciones', 'registradorNoPresentacion'])
                 ->orderByDesc('id'),
             Auth::user()
         );
@@ -748,6 +748,7 @@ new #[Layout('layouts.app')] class extends Component
                         <option value="cancelada">Canceladas</option>
                         <option value="rechazada">Rechazadas</option>
                         <option value="sin_disponibilidad">Sin Disponibilidad</option>
+                        <option value="no_se_presento">No se presentó</option>
                     </select>
                 </div>
             </div>
@@ -780,6 +781,7 @@ new #[Layout('layouts.app')] class extends Component
                                             'cancelada' => 'Cancelada',
                                             'rechazada' => 'Rechazada',
                                             'sin_disponibilidad' => 'Sin Disponibilidad',
+                                            'no_se_presento' => 'No se presentó',
                                             default => ucfirst(str_replace('_', ' ', $sol->estado)),
                                         };
                                     @endphp
@@ -840,6 +842,7 @@ new #[Layout('layouts.app')] class extends Component
                                             Motivo cancelación: {{ $sol->motivo_cancelacion }}
                                         </div>
                                     @endif
+                                    <x-solicitud-no-presentacion :solicitud="$sol" />
                                 </div>
                             </div>
 
@@ -1174,7 +1177,7 @@ new #[Layout('layouts.app')] class extends Component
     <!-- MODAL: Detalle de Solicitud y Trazabilidad -->
     @if($mostrarModalDetalle && $solicitudDetalleId)
         @php
-            $solDetalle = SolicitudMaterial::with(['detalles.insumo', 'detalles.equipo', 'entregas.devoluciones', 'entregas.entregador', 'revisor'])
+            $solDetalle = SolicitudMaterial::with(['detalles.insumo', 'detalles.equipo', 'entregas.devoluciones', 'entregas.entregador', 'revisor', 'registradorNoPresentacion'])
                 ->find($solicitudDetalleId);
         @endphp
         @if($solDetalle)
@@ -1196,7 +1199,7 @@ new #[Layout('layouts.app')] class extends Component
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-gray-50 rounded-lg">
                             <div>
                                 <span class="text-gray-500 font-medium">Estado:</span>
-                                <span class="font-bold text-gray-800 ml-1">{{ $solDetalle->estado === 'pendiente' ? 'SOLICITADO' : strtoupper($solDetalle->estado) }}</span>
+                                <span class="font-bold text-gray-800 ml-1">{{ match($solDetalle->estado) { 'pendiente' => 'SOLICITADO', 'no_se_presento' => 'NO SE PRESENTÓ', default => strtoupper($solDetalle->estado) } }}</span>
                             </div>
                             <div>
                                 <span class="text-gray-500 font-medium">Destino:</span>
@@ -1228,6 +1231,8 @@ new #[Layout('layouts.app')] class extends Component
                                 </div>
                             @endif
                         </div>
+
+                        <x-solicitud-no-presentacion :solicitud="$solDetalle" />
 
                         <!-- Tabla de ítems -->
                         <div>

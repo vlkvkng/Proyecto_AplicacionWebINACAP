@@ -20,10 +20,10 @@ $config = match($estadoNorm) {
         'icon' => 'alert',
         'text' => $label ?? ($estadoNorm === 'stock_critico' ? 'Stock Crítico' : ucfirst(str_replace('_', ' ', $estadoNorm))),
     ],
-    'baja', 'dado_de_baja', 'cerrada', 'cerrado', 'no_disponible', 'inactivo', 'desechado', 'cancelada', 'cancelado' => [
+    'baja', 'dado_de_baja', 'cerrada', 'cerrado', 'no_disponible', 'inactivo', 'desechado', 'cancelada', 'cancelado', 'no_se_presento' => [
         'bg' => 'bg-slate-100 text-slate-800 border-slate-300',
         'icon' => 'ban',
-        'text' => $label ?? ucfirst(str_replace('_', ' ', $estadoNorm)),
+        'text' => $label ?? ($estadoNorm === 'no_se_presento' ? 'No se presentó' : ucfirst(str_replace('_', ' ', $estadoNorm))),
     ],
     default => [
         'bg' => 'bg-slate-50 text-slate-700 border-slate-200',

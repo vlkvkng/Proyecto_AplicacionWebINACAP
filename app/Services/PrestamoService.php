@@ -20,6 +20,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -226,17 +227,20 @@ class PrestamoService
      */
     public function aprobarSolicitud(SolicitudMaterial $solicitud, User $revisor, ?string $observaciones = null): SolicitudMaterial
     {
-        if ($solicitud->estado !== 'pendiente') {
-            throw new InvalidArgumentException("Solo se pueden aprobar solicitudes en estado 'pendiente'.");
-        }
+        return DB::transaction(function () use ($solicitud, $revisor, $observaciones) {
+            $solicitud = SolicitudMaterial::whereKey($solicitud->id)->lockForUpdate()->firstOrFail();
+            if ($solicitud->estado !== 'pendiente') {
+                throw new InvalidArgumentException("Solo se pueden aprobar solicitudes en estado 'pendiente'.");
+            }
 
-        $solicitud->update([
-            'estado' => 'aprobada',
-            'revisada_por' => $revisor->id,
-            'observaciones' => $observaciones ? trim($observaciones) : $solicitud->observaciones,
-        ]);
+            $solicitud->update([
+                'estado' => 'aprobada',
+                'revisada_por' => $revisor->id,
+                'observaciones' => $observaciones ? trim($observaciones) : $solicitud->observaciones,
+            ]);
 
-        return $solicitud->fresh();
+            return $solicitud->fresh();
+        });
     }
 
     /**
@@ -244,17 +248,20 @@ class PrestamoService
      */
     public function rechazarSolicitud(SolicitudMaterial $solicitud, User $revisor, ?string $motivo = null): SolicitudMaterial
     {
-        if (! in_array($solicitud->estado, ['pendiente', 'aprobada'], true)) {
-            throw new InvalidArgumentException("No se puede rechazar una solicitud con estado actual '{$solicitud->estado}'.");
-        }
+        return DB::transaction(function () use ($solicitud, $revisor, $motivo) {
+            $solicitud = SolicitudMaterial::whereKey($solicitud->id)->lockForUpdate()->firstOrFail();
+            if (! in_array($solicitud->estado, ['pendiente', 'aprobada'], true)) {
+                throw new InvalidArgumentException("No se puede rechazar una solicitud con estado actual '{$solicitud->estado}'.");
+            }
 
-        $solicitud->update([
-            'estado' => 'rechazada',
-            'revisada_por' => $revisor->id,
-            'observaciones' => $motivo ? trim($motivo) : $solicitud->observaciones,
-        ]);
+            $solicitud->update([
+                'estado' => 'rechazada',
+                'revisada_por' => $revisor->id,
+                'observaciones' => $motivo ? trim($motivo) : $solicitud->observaciones,
+            ]);
 
-        return $solicitud->fresh();
+            return $solicitud->fresh();
+        });
     }
 
     /**
@@ -262,13 +269,67 @@ class PrestamoService
      */
     public function marcarSinDisponibilidad(SolicitudMaterial $solicitud, User $revisor, ?string $motivo = null): SolicitudMaterial
     {
-        $solicitud->update([
-            'estado' => 'sin_disponibilidad',
-            'revisada_por' => $revisor->id,
-            'observaciones' => $motivo ? trim($motivo) : $solicitud->observaciones,
-        ]);
+        return DB::transaction(function () use ($solicitud, $revisor, $motivo) {
+            $solicitud = SolicitudMaterial::whereKey($solicitud->id)->lockForUpdate()->firstOrFail();
+            if (! in_array($solicitud->estado, ['pendiente', 'aprobada'], true)) {
+                throw new InvalidArgumentException('Solo se pueden marcar sin disponibilidad las solicitudes pendientes o aprobadas.');
+            }
 
-        return $solicitud->fresh();
+            $solicitud->update([
+                'estado' => 'sin_disponibilidad',
+                'revisada_por' => $revisor->id,
+                'observaciones' => $motivo ? trim($motivo) : $solicitud->observaciones,
+            ]);
+
+            return $solicitud->fresh();
+        });
+    }
+
+    public function marcarNoSePresento(SolicitudMaterial $solicitud, User $registrador, ?string $observaciones = null): SolicitudMaterial
+    {
+        Gate::forUser($registrador)->authorize('marcarNoSePresento', $solicitud);
+        Validator::make(['observacionNoPresentacion' => $observaciones], [
+            'observacionNoPresentacion' => 'nullable|string|max:1000',
+        ], [
+            'observacionNoPresentacion.max' => 'La observación no debe superar los 1000 caracteres.',
+        ])->validate();
+
+        return DB::transaction(function () use ($solicitud, $registrador, $observaciones) {
+            $solicitud = SolicitudMaterial::whereKey($solicitud->id)->lockForUpdate()->firstOrFail();
+            if (! in_array($solicitud->estado, ['pendiente', 'aprobada'], true)) {
+                throw ValidationException::withMessages([
+                    'no_presentacion' => 'Solo se pueden marcar como No se presentó las solicitudes pendientes o aprobadas.',
+                ]);
+            }
+
+            $fechaTermino = $solicitud->fechaHoraTermino();
+            if (! $fechaTermino) {
+                throw ValidationException::withMessages([
+                    'no_presentacion' => 'La solicitud no tiene una hora de término registrada.',
+                ]);
+            }
+            if (now()->lt($fechaTermino)) {
+                throw ValidationException::withMessages([
+                    'no_presentacion' => 'Solo puede registrar la no presentación una vez finalizado el horario de la actividad.',
+                ]);
+            }
+
+            if ($solicitud->entregas()->exists() || $solicitud->detalles()->where('cantidad_entregada', '>', 0)->exists()) {
+                throw ValidationException::withMessages([
+                    'no_presentacion' => 'No se puede registrar una no presentación si ya se entregaron materiales.',
+                ]);
+            }
+
+            $observaciones = trim($observaciones ?? '');
+            $solicitud->update([
+                'estado' => 'no_se_presento',
+                'no_presentacion_por' => $registrador->id,
+                'no_presentacion_en' => now(),
+                'observaciones_no_presentacion' => $observaciones !== '' ? $observaciones : null,
+            ]);
+
+            return $solicitud->fresh(['registradorNoPresentacion']);
+        });
     }
 
     /**
@@ -276,20 +337,23 @@ class PrestamoService
      */
     public function cancelarSolicitud(SolicitudMaterial $solicitud, User $usuario, ?string $motivo = null): SolicitudMaterial
     {
-        if ($solicitud->estado !== 'pendiente') {
-            throw new InvalidArgumentException("Solo se pueden cancelar solicitudes en estado 'Solicitado' (pendiente). Estado actual: '{$solicitud->estado}'.");
-        }
+        return DB::transaction(function () use ($solicitud, $usuario, $motivo) {
+            $solicitud = SolicitudMaterial::whereKey($solicitud->id)->lockForUpdate()->firstOrFail();
+            if ($solicitud->estado !== 'pendiente') {
+                throw new InvalidArgumentException("Solo se pueden cancelar solicitudes en estado 'Solicitado' (pendiente). Estado actual: '{$solicitud->estado}'.");
+            }
 
-        if ((int) $solicitud->solicitante_id !== (int) $usuario->id && ! $usuario->isAdmin() && ! $usuario->isPanolero()) {
-            throw new InvalidArgumentException('No tiene autorización para cancelar esta solicitud.');
-        }
+            if ((int) $solicitud->solicitante_id !== (int) $usuario->id && ! $usuario->isAdmin() && ! $usuario->isPanolero()) {
+                throw new InvalidArgumentException('No tiene autorización para cancelar esta solicitud.');
+            }
 
-        $solicitud->update([
-            'estado' => 'cancelada',
-            'motivo_cancelacion' => $motivo ? trim($motivo) : 'Cancelada por el docente solicitante.',
-        ]);
+            $solicitud->update([
+                'estado' => 'cancelada',
+                'motivo_cancelacion' => $motivo ? trim($motivo) : 'Cancelada por el docente solicitante.',
+            ]);
 
-        return $solicitud->fresh();
+            return $solicitud->fresh();
+        });
     }
 
     /**
@@ -369,7 +433,7 @@ class PrestamoService
                 throw new OperacionDuplicadaException('Esta solicitud ya fue despachada y se encuentra cerrada (operación duplicada detectada).');
             }
 
-            if (in_array($solicitudBloqueada->estado, ['rechazada', 'sin_disponibilidad'], true)) {
+            if (in_array($solicitudBloqueada->estado, ['rechazada', 'sin_disponibilidad', 'cancelada', 'no_se_presento'], true)) {
                 throw new InvalidArgumentException("No se puede realizar entregas sobre una solicitud con estado '{$solicitudBloqueada->estado}'.");
             }
 

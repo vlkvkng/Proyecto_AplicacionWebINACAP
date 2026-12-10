@@ -85,4 +85,9 @@ class SolicitudMaterialPolicy
     {
         return $user->activo && ($user->isAdmin() || $user->isPanolero());
     }
+
+    public function marcarNoSePresento(User $user, SolicitudMaterial $solicitud): bool
+    {
+        return $user->activo && ($user->isAdmin() || $user->isPanolero());
+    }
 }

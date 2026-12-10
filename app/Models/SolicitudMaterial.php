@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 class SolicitudMaterial extends Model
 {
@@ -28,6 +29,9 @@ class SolicitudMaterial extends Model
         'estado',
         'observaciones',
         'motivo_cancelacion',
+        'no_presentacion_por',
+        'no_presentacion_en',
+        'observaciones_no_presentacion',
     ];
 
     protected function casts(): array
@@ -35,6 +39,7 @@ class SolicitudMaterial extends Model
         return [
             'fecha_solicitud' => 'datetime',
             'fecha_requerida' => 'date',
+            'no_presentacion_en' => 'datetime',
         ];
     }
 
@@ -46,6 +51,20 @@ class SolicitudMaterial extends Model
     public function revisor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'revisada_por');
+    }
+
+    public function registradorNoPresentacion(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'no_presentacion_por');
+    }
+
+    public function fechaHoraTermino(): ?Carbon
+    {
+        if (! $this->fecha_requerida || ! $this->hora_termino) {
+            return null;
+        }
+
+        return $this->fecha_requerida->copy()->setTimeFromTimeString($this->hora_termino);
     }
 
     public function asignatura(): BelongsTo

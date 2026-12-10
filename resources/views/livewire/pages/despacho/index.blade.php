@@ -14,6 +14,7 @@ use App\Services\FormatoHelper;
 use App\Services\PrestamoService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
 
@@ -46,6 +47,10 @@ new #[Layout('layouts.app')] class extends Component
     public bool $mostrarModalRechazo = false;
     public ?int $solicitudRechazoId = null;
     public string $motivoRechazo = '';
+
+    public bool $mostrarModalNoPresentacion = false;
+    public ?int $solicitudNoPresentacionId = null;
+    public string $observacionNoPresentacion = '';
 
     // Modal Préstamo Presencial en Mesón a Estudiantes
     public bool $mostrarModalPresencial = false;
@@ -321,6 +326,29 @@ new #[Layout('layouts.app')] class extends Component
             session()->flash('mensaje', "Solicitud #SOL-{$solicitudId} marcada como sin disponibilidad.");
         } catch (\Exception $e) {
             session()->flash('error', $e->getMessage());
+        }
+    }
+
+    public function abrirModalNoPresentacion(int $solicitudId): void
+    {
+        $solicitud = SolicitudMaterial::findOrFail($solicitudId);
+        Gate::authorize('marcarNoSePresento', $solicitud);
+        $this->resetValidation();
+        $this->solicitudNoPresentacionId = $solicitudId;
+        $this->observacionNoPresentacion = '';
+        $this->mostrarModalNoPresentacion = true;
+    }
+
+    public function confirmarNoPresentacion(PrestamoService $prestamoService): void
+    {
+        $solicitud = SolicitudMaterial::findOrFail($this->solicitudNoPresentacionId);
+
+        try {
+            $prestamoService->marcarNoSePresento($solicitud, Auth::user(), $this->observacionNoPresentacion);
+            $this->reset(['mostrarModalNoPresentacion', 'solicitudNoPresentacionId', 'observacionNoPresentacion']);
+            session()->flash('mensaje', "Solicitud #SOL-{$solicitud->id} registrada como No se presentó.");
+        } catch (ValidationException $e) {
+            $this->setErrorBag($e->validator->getMessageBag());
         }
     }
 
@@ -988,6 +1016,17 @@ new #[Layout('layouts.app')] class extends Component
                                             Rechazar
                                         </button>
                                     @endif
+
+                                    @can('marcarNoSePresento', $sol)
+                                        @if(in_array($sol->estado, ['pendiente', 'aprobada'], true)
+                                            && $sol->fechaHoraTermino()?->lte(now())
+                                            && $sol->entregas->isEmpty()
+                                            && ! $sol->detalles->contains(fn ($detalle) => (float) $detalle->cantidad_entregada > 0))
+                                            <button type="button" wire:click="abrirModalNoPresentacion({{ $sol->id }})" class="px-2.5 py-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg text-xs font-medium transition">
+                                                No se presentó
+                                            </button>
+                                        @endif
+                                    @endcan
                                 </div>
                             </div>
 
@@ -1501,6 +1540,32 @@ new #[Layout('layouts.app')] class extends Component
                         <span wire:loading.remove wire:target="confirmarDevolucion">Confirmar Devolución</span>
                         <span wire:loading wire:target="confirmarDevolucion">Procesando...</span>
                     </button>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    @if($mostrarModalNoPresentacion && $solicitudNoPresentacionId)
+        <div class="fixed inset-0 z-50 overflow-y-auto bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+            <div class="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
+                <div class="px-5 py-4 bg-slate-800 text-white flex items-center justify-between">
+                    <h3 class="text-sm font-bold">No se presentó · Solicitud #SOL-{{ $solicitudNoPresentacionId }}</h3>
+                    <button type="button" wire:click="$set('mostrarModalNoPresentacion', false)" class="text-white/80 hover:text-white" aria-label="Cerrar registro de no presentación">&times;</button>
+                </div>
+                <div class="p-5 space-y-3 text-xs">
+                    <p class="text-slate-600">La solicitud quedará finalizada sin entrega de materiales. El registro conservará su nombre y la fecha de esta acción.</p>
+                    @error('no_presentacion')
+                        <p class="text-red-700 font-semibold">{{ $message }}</p>
+                    @enderror
+                    <label for="observacion-no-presentacion" class="block font-semibold text-slate-700">Observación (opcional)</label>
+                    <textarea id="observacion-no-presentacion" wire:model="observacionNoPresentacion" rows="3" maxlength="1000" placeholder="Ej. El docente no retiró los materiales al finalizar la actividad." class="w-full text-xs border-slate-300 rounded-lg focus:ring-red-500 focus:border-red-500"></textarea>
+                    @error('observacionNoPresentacion')
+                        <p class="text-red-700">{{ $message }}</p>
+                    @enderror
+                </div>
+                <div class="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+                    <button type="button" wire:click="$set('mostrarModalNoPresentacion', false)" class="px-3 py-1.5 text-xs text-slate-600">Cancelar</button>
+                    <button type="button" wire:click="confirmarNoPresentacion" wire:loading.attr="disabled" wire:target="confirmarNoPresentacion" class="px-4 py-1.5 bg-slate-800 text-white font-bold rounded-lg text-xs hover:bg-slate-900 disabled:opacity-50">Confirmar registro</button>
                 </div>
             </div>
         </div>
