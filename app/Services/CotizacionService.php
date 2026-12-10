@@ -315,18 +315,17 @@ class CotizacionService
         $totalPropuestas = $solicitud->cotizaciones()->count();
 
         // Validación 2: Regla de Negocio KPI-08 / CP-18 (Mínimo 2 a 3 cotizaciones o excepción justificada)
-        if ($totalPropuestas < 2) {
-            if (! $excepcionAutorizada) {
-                throw ValidationException::withMessages([
-                    'cotizacion' => "Se requiere un mínimo de 2 a 3 cotizaciones para adjudicar la compra. Se registran únicamente {$totalPropuestas} propuesta(s). Requiere autorización formal de excepción documentada.",
-                ]);
-            }
+        if ($totalPropuestas < 2 && ! $excepcionAutorizada) {
+            throw ValidationException::withMessages([
+                'cotizacion' => "Se requiere un mínimo de 2 a 3 cotizaciones para adjudicar la compra. Se registran únicamente {$totalPropuestas} propuesta(s). Requiere autorización formal de excepción documentada.",
+            ]);
+        }
 
-            if (empty($justificacion) || trim($justificacion) === '') {
-                throw ValidationException::withMessages([
-                    'justificacion' => 'La justificación es estrictamente obligatoria cuando se autoriza una adjudicación por excepción con menos de 2 cotizaciones (KPI-08).',
-                ]);
-            }
+        $justificacion = trim($justificacion ?? '');
+        if ($justificacion === '') {
+            throw ValidationException::withMessages([
+                'justificacion' => 'Debe justificar la elección de la oferta para confirmar la adjudicación.',
+            ]);
         }
 
         // Validación 3: Saldo presupuestario disponible de la carrera
@@ -352,7 +351,7 @@ class CotizacionService
                 'cotizacion_id' => $cotizacion->id,
                 'adjudicada_por' => $administrador->id,
                 'excepcion_autorizada' => $excepcionAutorizada,
-                'justificacion' => $excepcionAutorizada ? trim($justificacion) : null,
+                'justificacion' => $justificacion,
             ]);
 
             $solicitudBloqueada->update(['estado' => 'adjudicada']);

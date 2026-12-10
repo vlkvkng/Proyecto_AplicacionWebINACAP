@@ -144,10 +144,12 @@ class CasoPruebaCP18Test extends TestCase
         ]);
 
         // Total propuestas = 2 (cumple cuota mínima KPI-08 sin requerir excepción)
-        $adjudicacion = $this->cotizacionService->adjudicarCotizacion($cot2, $this->administrador);
+        $justificacion = 'Menor precio y cumplimiento de las especificaciones técnicas.';
+        $adjudicacion = $this->cotizacionService->adjudicarCotizacion($cot2, $this->administrador, justificacion: $justificacion);
 
         $this->assertInstanceOf(Adjudicacion::class, $adjudicacion);
         $this->assertFalse($adjudicacion->excepcion_autorizada);
+        $this->assertSame($justificacion, $adjudicacion->fresh()->justificacion);
         $this->assertEquals('adjudicada', $solicitud->fresh()->estado);
     }
 
@@ -179,7 +181,7 @@ class CasoPruebaCP18Test extends TestCase
         $this->expectException(ValidationException::class);
 
         // Intenta adjudicar con 1 sola cotización sin marcar excepción
-        $this->cotizacionService->adjudicarCotizacion($cot, $this->administrador, false);
+        $this->cotizacionService->adjudicarCotizacion($cot, $this->administrador, false, 'Cumple los requisitos técnicos del taller.');
     }
 
     public function test_rechaza_adjudicacion_por_excepcion_si_falta_la_justificacion_obligatoria(): void
@@ -275,6 +277,6 @@ class CasoPruebaCP18Test extends TestCase
         $this->expectException(SaldoInsuficienteException::class);
 
         // Se intenta adjudicar cot2 ($450.000) teniendo solo $100.000 de saldo
-        $this->cotizacionService->adjudicarCotizacion($cot2, $this->administrador);
+        $this->cotizacionService->adjudicarCotizacion($cot2, $this->administrador, justificacion: 'Menor precio para los insumos requeridos.');
     }
 }

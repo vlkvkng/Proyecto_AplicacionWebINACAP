@@ -56,7 +56,7 @@ new #[Layout('layouts.app')] class extends Component
     public bool $mostrarModalAdjudicar = false;
     public ?int $cotizacionIdParaAdjudicar = null;
     public bool $excepcionAutorizada = false;
-    public string $justificacionExcepcion = '';
+    public string $justificacionAdjudicacion = '';
 
     public function mount(?int $insumo_id = null, ?int $mantenimiento_id = null, ?int $falla_id = null): void
     {
@@ -383,9 +383,10 @@ new #[Layout('layouts.app')] class extends Component
 
     public function abrirModalAdjudicar(int $cotizacionId): void
     {
+        $this->resetValidation();
         $this->cotizacionIdParaAdjudicar = $cotizacionId;
         $this->excepcionAutorizada = false;
-        $this->justificacionExcepcion = '';
+        $this->justificacionAdjudicacion = '';
         $this->mostrarModalAdjudicar = true;
     }
 
@@ -403,10 +404,10 @@ new #[Layout('layouts.app')] class extends Component
                 $cotizacion,
                 Auth::user(),
                 $this->excepcionAutorizada,
-                $this->justificacionExcepcion
+                $this->justificacionAdjudicacion
             );
 
-            $this->reset(['mostrarModalAdjudicar', 'cotizacionIdParaAdjudicar', 'excepcionAutorizada', 'justificacionExcepcion']);
+            $this->reset(['mostrarModalAdjudicar', 'cotizacionIdParaAdjudicar', 'excepcionAutorizada', 'justificacionAdjudicacion']);
             session()->flash('mensaje', "Adjudicación confirmada para {$cotizacion->proveedor->razon_social}.");
         } catch (ValidationException $e) {
             $this->setErrorBag($e->validator->getMessageBag());
@@ -615,6 +616,10 @@ new #[Layout('layouts.app')] class extends Component
                                                         <span class="px-2 py-0.5 bg-green-100 text-green-800 rounded font-semibold">
                                                             Adjudicada {{ $cot->adjudicacion->excepcion_autorizada ? '(Por Excepción)' : '' }}
                                                         </span>
+                                                        <div class="mt-2 max-w-xs text-left text-xs text-gray-700">
+                                                            <span class="font-semibold">Justificación:</span>
+                                                            <p class="whitespace-pre-wrap break-words">{{ $cot->adjudicacion->justificacion ?: 'Sin justificación registrada' }}</p>
+                                                        </div>
                                                     @else
                                                         <span class="text-gray-400">Pendiente</span>
                                                     @endif
@@ -1004,13 +1009,15 @@ new #[Layout('layouts.app')] class extends Component
                             <span class="text-sm font-semibold text-gray-800">Adjudicar por Excepción Autorizada (&lt; 2 cotizaciones)</span>
                         </label>
 
-                        @if($excepcionAutorizada)
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-700 uppercase">Justificación Obligatoria de la Excepción *</label>
-                                <textarea wire:model="justificacionExcepcion" rows="3" class="w-full border-gray-300 rounded-md shadow-sm text-sm" placeholder="Especifique el motivo técnico, exclusividad de proveedor o urgencia que sustenta la excepción..."></textarea>
-                                @error('justificacion') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
-                            </div>
-                        @endif
+                        <div>
+                            <label for="justificacion-adjudicacion" class="block text-xs font-semibold text-gray-700 uppercase">Justificación de la Oferta Elegida *</label>
+                            <textarea id="justificacion-adjudicacion" wire:model="justificacionAdjudicacion" rows="3" required class="w-full border-gray-300 rounded-md shadow-sm text-sm" placeholder="Explique por qué elige esta oferta: cumplimiento técnico, precio, garantía, plazo de entrega o soporte..."></textarea>
+                            <p class="text-xs text-gray-500 mt-1">Obligatoria para cualquier oferta, incluso si es la de menor precio.</p>
+                            @if($excepcionAutorizada)
+                                <p class="text-xs text-gray-500 mt-1">Incluya también el motivo para adjudicar con menos de dos cotizaciones.</p>
+                            @endif
+                            @error('justificacion') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
+                        </div>
                     </div>
 
                     <div class="flex justify-end space-x-2 pt-4 border-t">

@@ -369,8 +369,10 @@ class CotizacionMantenimientoTest extends TestCase
             ->firstOrFail();
 
         $adminVolt->call('abrirModalAdjudicar', $cotGanadora->id)
+            ->set('justificacionAdjudicacion', 'Menor precio y plazo con calibración trazable y retiro en sede.')
             ->call('confirmarAdjudicacion')
             ->assertHasNoErrors()
+            ->assertSee('Menor precio y plazo con calibración trazable y retiro en sede.')
             ->assertSee('Registrar Factura / Gasto');
 
         // 3. Verificación automática en Mantenimientos: proveedor ganador asignado a ambos mantenimientos
@@ -412,7 +414,7 @@ class CotizacionMantenimientoTest extends TestCase
 
         $cot1 = $service->registrarCotizacion($solicitud->fresh(), $prov1, 350000, now()->toDateString(), null, $this->admin, 4, 6);
         $service->registrarCotizacion($solicitud->fresh(), $prov2, 420000, now()->toDateString(), null, $this->admin, 6, 6);
-        $adjudicacion = $service->adjudicarCotizacion($cot1, $this->admin);
+        $adjudicacion = $service->adjudicarCotizacion($cot1, $this->admin, justificacion: 'Servicio de menor precio con plazo y garantía adecuados.');
 
         $this->actingAs($this->admin);
 
