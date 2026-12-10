@@ -92,7 +92,7 @@ class EquipoService
             $archivoFoto = $datos['fotografia'] ?? null;
 
             if ($archivoFoto instanceof UploadedFile) {
-                $rutaFoto = $archivoFoto->store('equipos/fotografias', 'public');
+                $rutaFoto = $archivoFoto->store(Equipo::CARPETA_FOTOGRAFIAS, Equipo::DISCO_FOTOGRAFIAS);
             } elseif (is_string($archivoFoto)) {
                 $candidata = trim($archivoFoto);
                 if (
@@ -204,7 +204,7 @@ class EquipoService
                 $rutaAnterior = $equipo->fotografia;
                 $archivoFoto = $datos['fotografia'] ?? null;
                 if ($archivoFoto instanceof UploadedFile) {
-                    $rutaNueva = $archivoFoto->store('equipos/fotografias', 'public');
+                    $rutaNueva = $archivoFoto->store(Equipo::CARPETA_FOTOGRAFIAS, Equipo::DISCO_FOTOGRAFIAS);
                     $datos['fotografia'] = $rutaNueva;
 
                     $subidoPorId = $usuarioResponsable?->id ?? User::first()?->id ?? 1;
@@ -233,6 +233,7 @@ class EquipoService
                     && ! str_contains($rutaAnterior, '\\')
                     && $equipo->fotografia !== $rutaAnterior
                     && ! Equipo::where('fotografia', $rutaAnterior)->whereKeyNot($equipo->id)->exists()
+                    && ! Documento::where('ruta', $rutaAnterior)->exists()
                 ) {
                     $rutaAnteriorParaEliminar = $rutaAnterior;
                 }
@@ -240,14 +241,14 @@ class EquipoService
                 return $equipo->fresh(['ubicacion', 'categoria', 'subcategoria', 'documentos']);
             });
         } catch (Throwable $e) {
-            if ($rutaNueva && Storage::disk('public')->exists($rutaNueva)) {
-                Storage::disk('public')->delete($rutaNueva);
+            if ($rutaNueva && Storage::disk(Equipo::DISCO_FOTOGRAFIAS)->exists($rutaNueva)) {
+                Storage::disk(Equipo::DISCO_FOTOGRAFIAS)->delete($rutaNueva);
             }
             throw $e;
         }
 
-        if ($rutaAnteriorParaEliminar && Storage::disk('public')->exists($rutaAnteriorParaEliminar)) {
-            Storage::disk('public')->delete($rutaAnteriorParaEliminar);
+        if ($rutaAnteriorParaEliminar && Storage::disk(Equipo::DISCO_FOTOGRAFIAS)->exists($rutaAnteriorParaEliminar)) {
+            Storage::disk(Equipo::DISCO_FOTOGRAFIAS)->delete($rutaAnteriorParaEliminar);
         }
 
         return $actualizado;

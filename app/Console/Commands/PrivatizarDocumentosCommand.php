@@ -19,7 +19,7 @@ class PrivatizarDocumentosCommand extends Command
 
         Documento::query()
             ->where(function ($query) {
-                foreach (['incidencias/', 'documentos/compras/', 'bajas/documentos/', 'mantenimientos/informes/', 'cotizaciones/'] as $prefijo) {
+                foreach (['incidencias/', 'documentos/compras/', 'bajas/documentos/', 'mantenimientos/informes/', 'cotizaciones/', 'equipos/fotografias/'] as $prefijo) {
                     $query->orWhere('ruta', 'like', $prefijo.'%');
                 }
             })
@@ -38,7 +38,7 @@ class PrivatizarDocumentosCommand extends Command
 
                 $contenido = Storage::disk('public')->get($documento->ruta);
 
-                if ($documento->hash_sha256 && hash('sha256', $contenido) !== $documento->hash_sha256) {
+                if (! $documento->esFotografiaEquipo() && $documento->hash_sha256 && hash('sha256', $contenido) !== $documento->hash_sha256) {
                     $omitidos++;
 
                     return;
@@ -53,6 +53,15 @@ class PrivatizarDocumentosCommand extends Command
                 Storage::disk('public')->delete($documento->ruta);
                 $movidos++;
             });
+
+        foreach (Storage::disk('public')->allFiles('equipos/fotografias') as $ruta) {
+            if (! Storage::disk('local')->exists($ruta)) {
+                Storage::disk('local')->put($ruta, Storage::disk('public')->get($ruta));
+                $movidos++;
+            }
+
+            Storage::disk('public')->delete($ruta);
+        }
 
         $this->info("Documentos movidos: {$movidos}. Omitidos: {$omitidos}.");
 

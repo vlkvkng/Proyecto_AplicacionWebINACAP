@@ -5,6 +5,7 @@ namespace Tests\Feature\Equipos;
 use App\Models\Carrera;
 use App\Models\Categoria;
 use App\Models\DetalleSolicitud;
+use App\Models\Documento;
 use App\Models\Entrega;
 use App\Models\Equipo;
 use App\Models\SolicitudMaterial;
@@ -66,6 +67,7 @@ class FotografiaEquipoTest extends TestCase
 
     public function test_controlador_entrega_fotografia_solo_a_usuarios_activos_y_valida_seguridad(): void
     {
+        Storage::fake('local');
         Storage::fake('public');
 
         $equipoConFoto = app(EquipoService::class)->registrarEquipo([
@@ -111,8 +113,9 @@ class FotografiaEquipoTest extends TestCase
             ->get(route('equipos.fotografia', $equipoSinFoto))
             ->assertNotFound();
 
-        // Archivo ausente en disco devuelve 404
-        Storage::disk('public')->delete($equipoConFoto->fotografia);
+        // Archivo ausente en el disco privado devuelve 404, aunque exista una copia pública heredada
+        Storage::disk('public')->put($equipoConFoto->fotografia, 'copia-publica');
+        Storage::disk('local')->delete($equipoConFoto->fotografia);
         $this->actingAs($this->panolero)->get($url)->assertNotFound();
 
         // Path traversal o extensión no permitida devuelve 404
@@ -121,7 +124,7 @@ class FotografiaEquipoTest extends TestCase
             ->get(route('equipos.fotografia', $equipoConFoto))
             ->assertNotFound();
 
-        Storage::disk('public')->put('equipos/fotografias/vector.svg', '<svg></svg>');
+        Storage::disk('local')->put('equipos/fotografias/vector.svg', '<svg></svg>');
         $equipoConFoto->update(['fotografia' => 'equipos/fotografias/vector.svg']);
         $this->actingAs($this->panolero)
             ->get(route('equipos.fotografia', $equipoConFoto))
@@ -130,7 +133,7 @@ class FotografiaEquipoTest extends TestCase
 
     public function test_vistas_muestran_miniatura_visor_y_hoja_de_vida_sin_error_en_archivos_invalidos(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
 
         $equipo = app(EquipoService::class)->registrarEquipo([
             'codigo_barras' => 'EQ-NB-VISTA-01',
@@ -227,7 +230,7 @@ class FotografiaEquipoTest extends TestCase
 
     public function test_herencia_de_fotografia_en_lotes_iguales_y_opcion_de_desmarcar(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
 
         $categoriaId = Categoria::whereKey($this->subcategoria->categoria_id)->value('id');
 
@@ -251,7 +254,7 @@ class FotografiaEquipoTest extends TestCase
 
         $unidad1 = Equipo::where('codigo_barras', 'EQ-NB-LOTE-PRO-01')->firstOrFail();
         $this->assertNotSame(Equipo::FOTOGRAFIA_DEFECTO, $unidad1->fotografia);
-        Storage::disk('public')->assertExists($unidad1->fotografia);
+        Storage::disk('local')->assertExists($unidad1->fotografia);
 
         // La segunda unidad ("Guardar y agregar otro igual") debe heredar la foto automáticamente
         $component->assertSet('tipoRegistro', 'igual')
@@ -274,9 +277,9 @@ class FotografiaEquipoTest extends TestCase
         $this->assertSame(Equipo::FOTOGRAFIA_DEFECTO, $unidad3->fotografia);
     }
 
-    public function test_quitar_o_reemplazar_fotografia_limpia_archivo_solo_si_no_es_compartido(): void
+    public function test_quitar_o_reemplazar_fotografia_conserva_archivo_con_historial_o_compartido(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
 
         $servicio = app(EquipoService::class);
         $eq1 = $servicio->registrarEquipo([
@@ -314,9 +317,9 @@ class FotografiaEquipoTest extends TestCase
             ->assertHasNoErrors();
 
         $this->assertSame(Equipo::FOTOGRAFIA_DEFECTO, $eq1->fresh()->fotografia);
-        Storage::disk('public')->assertExists($rutaCompartida);
+        Storage::disk('local')->assertExists($rutaCompartida);
 
-        // Al reemplazar la foto de eq2 (última unidad con $rutaCompartida), el archivo anterior sí se elimina
+        // Al reemplazar la foto de eq2, el archivo anterior se conserva porque tiene historial documental
         Volt::actingAs($this->panolero)
             ->test('pages.equipos.index')
             ->call('abrirModalEditar', $eq2->id)
@@ -326,7 +329,34 @@ class FotografiaEquipoTest extends TestCase
 
         $nuevaRuta = $eq2->fresh()->fotografia;
         $this->assertNotSame($rutaCompartida, $nuevaRuta);
-        Storage::disk('public')->assertMissing($rutaCompartida);
-        Storage::disk('public')->assertExists($nuevaRuta);
+        Storage::disk('local')->assertExists($rutaCompartida);
+        Storage::disk('local')->assertExists($nuevaRuta);
+        $this->assertTrue(Documento::where('ruta', $rutaCompartida)->exists());
+    }
+
+    public function test_reemplazar_fotografia_sin_historial_ni_otras_unidades_elimina_el_archivo_anterior(): void
+    {
+        Storage::fake('local');
+
+        $rutaAnterior = 'equipos/fotografias/sin-historial.png';
+        Storage::disk('local')->put($rutaAnterior, 'contenido');
+
+        $equipo = Equipo::create([
+            'codigo_barras' => 'EQ-NB-SIN-HISTORIAL',
+            'nombre' => 'Notebook Lenovo ThinkPad L14',
+            'marca' => 'Lenovo',
+            'modelo' => 'ThinkPad L14',
+            'numero_serie' => 'SN-SIN-HISTORIAL',
+            'ubicacion_id' => $this->ubicacion->id,
+            'fotografia' => $rutaAnterior,
+        ]);
+
+        app(EquipoService::class)->actualizarEquipo($equipo, [
+            'fotografia' => $this->imagenFake('nueva-sin-historial.png'),
+        ], $this->panolero);
+
+        $rutaNueva = $equipo->fresh()->fotografia;
+        Storage::disk('local')->assertMissing($rutaAnterior);
+        Storage::disk('local')->assertExists($rutaNueva);
     }
 }

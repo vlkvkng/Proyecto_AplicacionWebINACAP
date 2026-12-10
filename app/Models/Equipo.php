@@ -14,6 +14,10 @@ class Equipo extends Model
 
     public const FOTOGRAFIA_DEFECTO = 'equipos/default.png';
 
+    public const DISCO_FOTOGRAFIAS = 'local';
+
+    public const CARPETA_FOTOGRAFIAS = 'equipos/fotografias';
+
     protected $table = 'equipos';
 
     protected $fillable = [

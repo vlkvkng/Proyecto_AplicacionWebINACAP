@@ -10,7 +10,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class EquipoFotografiaController extends Controller
 {
     /**
-     * Entrega la fotografía de referencia del equipo desde el disco público tras verificar permisos.
+     * Entrega la fotografía de referencia del equipo desde el disco privado tras verificar permisos.
      */
     public function __invoke(Equipo $equipo): StreamedResponse
     {
@@ -29,9 +29,9 @@ class EquipoFotografiaController extends Controller
             404
         );
 
-        abort_unless(Storage::disk('public')->exists($ruta), 404);
+        abort_unless(Storage::disk(Equipo::DISCO_FOTOGRAFIAS)->exists($ruta), 404);
 
-        return Storage::disk('public')->response($ruta, basename($ruta), [
+        return Storage::disk(Equipo::DISCO_FOTOGRAFIAS)->response($ruta, basename($ruta), [
             'Cache-Control' => 'private, max-age=3600',
             'X-Content-Type-Options' => 'nosniff',
         ]);

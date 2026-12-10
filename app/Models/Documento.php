@@ -38,6 +38,7 @@ class Documento extends Model
         'bajas/documentos/',
         'mantenimientos/informes/',
         'cotizaciones/',
+        'equipos/fotografias/',
     ];
 
     public function esPrivado(): bool
@@ -49,6 +50,11 @@ class Documento extends Model
         }
 
         return false;
+    }
+
+    public function esFotografiaEquipo(): bool
+    {
+        return str_starts_with((string) $this->ruta, 'equipos/fotografias/');
     }
 
     public function disco(): string
@@ -68,7 +74,7 @@ class Documento extends Model
     public function verificarIntegridad(): bool
     {
         $hash = (string) $this->hash_sha256;
-        if (! $this->esPrivado() || $hash === '' || ! preg_match('/^[a-f0-9]{64}$/i', $hash)) {
+        if (! $this->esPrivado() || $this->esFotografiaEquipo() || $hash === '' || ! preg_match('/^[a-f0-9]{64}$/i', $hash)) {
             return true;
         }
 

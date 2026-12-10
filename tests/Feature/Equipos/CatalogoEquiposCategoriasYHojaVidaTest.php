@@ -426,7 +426,7 @@ class CatalogoEquiposCategoriasYHojaVidaTest extends TestCase
 
     public function test_reemplazar_fotografia_registra_documento_y_conserva_el_equipo(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
         $equipo = Equipo::where('codigo_barras', 'EQ-NB-LNV-T14-01')->firstOrFail();
         $cantidad = Equipo::count();
         $png = (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', true);
@@ -434,7 +434,7 @@ class CatalogoEquiposCategoriasYHojaVidaTest extends TestCase
         Volt::actingAs($this->panolero)->test('pages.equipos.index')->call('abrirModalEditar', $equipo->id)
             ->set('fotografia', UploadedFile::fake()->createWithContent('ficha.png', $png))->call('guardarEquipo')->assertHasNoErrors();
 
-        Storage::disk('public')->assertExists($equipo->fresh()->fotografia);
+        Storage::disk('local')->assertExists($equipo->fresh()->fotografia);
         $this->assertDatabaseHas('documentos', ['documentable_type' => Equipo::class, 'documentable_id' => $equipo->id, 'ruta' => $equipo->fresh()->fotografia, 'subido_por' => $this->panolero->id]);
         $this->assertSame($cantidad, Equipo::count());
     }
@@ -502,7 +502,7 @@ class CatalogoEquiposCategoriasYHojaVidaTest extends TestCase
 
     public function test_edicion_rechaza_fotografia_no_valida_sin_modificar_ficha(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
         $equipo = Equipo::where('codigo_barras', 'EQ-NB-LNV-T14-01')->firstOrFail();
         $documentos = $equipo->documentos()->count();
 

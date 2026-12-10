@@ -56,7 +56,7 @@ class CasoPruebaCP03Test extends TestCase
      */
     public function test_registro_ficha_tecnica_completa_con_exito_y_documento_fotografia(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
 
         $foto = UploadedFile::fake()->create('switch_cisco.jpg', 100, 'image/jpeg');
 

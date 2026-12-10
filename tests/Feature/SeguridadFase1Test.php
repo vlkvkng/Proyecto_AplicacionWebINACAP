@@ -132,7 +132,7 @@ class SeguridadFase1Test extends TestCase
         $this->actingAs($admin)->get($url)->assertOk();
     }
 
-    public function test_comando_privatiza_documentos_heredados_y_respeta_fotografias_publicas(): void
+    public function test_comando_privatiza_documentos_heredados_y_fotografias_de_equipos(): void
     {
         Storage::fake('public');
         Storage::fake('local');
@@ -169,6 +169,8 @@ class SeguridadFase1Test extends TestCase
 
         Storage::disk('local')->assertExists($rutaDocumento);
         Storage::disk('public')->assertMissing($rutaDocumento);
-        Storage::disk('public')->assertExists($rutaFoto);
+        Storage::disk('local')->assertExists($rutaFoto);
+        Storage::disk('public')->assertMissing($rutaFoto);
+        $this->assertSame('local', Documento::where('ruta', $rutaFoto)->firstOrFail()->disco());
     }
 }
