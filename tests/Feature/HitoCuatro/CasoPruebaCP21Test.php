@@ -93,7 +93,7 @@ class CasoPruebaCP21Test extends TestCase
     {
         $solicitud = $this->prestamoService->crearSolicitud(
             $this->docente,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
             [
                 ['equipo_id' => $this->equipoOsciloscopio->id, 'cantidad' => 1.0],
                 ['insumo_id' => $this->insumoSonda->id, 'cantidad' => 2.0],
@@ -148,7 +148,7 @@ class CasoPruebaCP21Test extends TestCase
     {
         $solicitud = $this->prestamoService->crearSolicitud(
             $this->docente,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
             [
                 ['insumo_id' => $this->insumoSonda->id, 'cantidad' => 4.0],
             ]
@@ -188,7 +188,7 @@ class CasoPruebaCP21Test extends TestCase
     {
         $solicitud = $this->prestamoService->crearSolicitud(
             $this->docente,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
             [
                 ['equipo_id' => $this->equipoOsciloscopio->id, 'cantidad' => 1.0],
             ]
@@ -243,7 +243,7 @@ class CasoPruebaCP21Test extends TestCase
 
         $solicitud = $this->prestamoService->crearSolicitud(
             $this->docente,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
             [['equipo_id' => $this->equipoOsciloscopio->id, 'cantidad' => 1.0]]
         );
 

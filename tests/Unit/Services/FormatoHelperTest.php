@@ -3,6 +3,7 @@
 namespace Tests\Unit\Services;
 
 use App\Services\FormatoHelper;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class FormatoHelperTest extends TestCase
@@ -59,6 +60,24 @@ class FormatoHelperTest extends TestCase
         $this->assertSame('1,5', FormatoHelper::formatearCantidad('1.50', true));
         $this->assertSame('1,25', FormatoHelper::formatearCantidad(1.25, true));
         $this->assertSame('2', FormatoHelper::formatearCantidad(2.0, true));
+    }
+
+    public static function cantidadesDeStock(): array
+    {
+        return [
+            'stock agotado' => [0, '0'],
+            'stock entero' => [25, '25'],
+            'mínima fracción' => [0.01, '0,01'],
+            'stock inferior a una unidad' => [0.3, '0,3'],
+            'precisión de punto flotante' => [0.30000000000000004, '0,3'],
+            'miles y fracción' => [99999.99, '99.999,99'],
+        ];
+    }
+
+    #[DataProvider('cantidadesDeStock')]
+    public function test_muestra_cantidades_de_stock_en_formato_chileno_sin_decimales_artificiales(float|int $cantidad, string $esperado): void
+    {
+        $this->assertSame($esperado, FormatoHelper::formatearCantidad($cantidad, true));
     }
 
     public function test_sanitizar_monto_entero_redondea_y_descarta_decimales(): void

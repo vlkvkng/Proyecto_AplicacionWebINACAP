@@ -97,13 +97,13 @@ class CasoIntegracionPI02Test extends TestCase
         // Dos docentes crean solicitudes que coinciden en solicitar el mismo equipo único
         $solicitud1 = $this->prestamoService->crearSolicitud(
             $this->docente1,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
             [['equipo_id' => $this->equipoTelescopio->id, 'cantidad' => 1.0]]
         );
 
         $solicitud2 = $this->prestamoService->crearSolicitud(
             $this->docente2,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
             [['equipo_id' => $this->equipoTelescopio->id, 'cantidad' => 1.0]]
         );
 

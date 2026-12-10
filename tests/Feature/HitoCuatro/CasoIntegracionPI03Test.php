@@ -97,14 +97,14 @@ class CasoIntegracionPI03Test extends TestCase
         // Solicitud 1: 7 pares
         $solicitud1 = $this->prestamoService->crearSolicitud(
             $this->docente1,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
             [['insumo_id' => $this->insumoConsumible->id, 'cantidad' => 7.0]]
         );
 
         // Solicitud 2: 5 pares (7 + 5 = 12 > 10 iniciales)
         $solicitud2 = $this->prestamoService->crearSolicitud(
             $this->docente2,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
             [['insumo_id' => $this->insumoConsumible->id, 'cantidad' => 5.0]]
         );
 
@@ -147,8 +147,14 @@ class CasoIntegracionPI03Test extends TestCase
         // 4. Despacho Solicitud 3: se solicitan exactamente los 3 pares remanentes
         $solicitud3 = $this->prestamoService->crearSolicitud(
             $this->docente3,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
             [['insumo_id' => $this->insumoConsumible->id, 'cantidad' => 3.0]]
+        );
+
+        $solicitudExceso = $this->prestamoService->crearSolicitud(
+            $this->docente1,
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
+            [['insumo_id' => $this->insumoConsumible->id, 'cantidad' => 1.0]]
         );
 
         $entrega3 = $this->prestamoService->entregarMateriales(
@@ -165,12 +171,6 @@ class CasoIntegracionPI03Test extends TestCase
         $this->assertEquals(0.0, $stockFinal);
 
         // 5. Cualquier intento posterior con stock = 0 es rechazado de inmediato
-        $solicitudExceso = $this->prestamoService->crearSolicitud(
-            $this->docente1,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
-            [['insumo_id' => $this->insumoConsumible->id, 'cantidad' => 1.0]]
-        );
-
         $this->expectException(StockInsuficienteException::class);
         $this->prestamoService->entregarMateriales(
             $solicitudExceso,

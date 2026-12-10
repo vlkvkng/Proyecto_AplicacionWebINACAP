@@ -123,6 +123,8 @@ class CasoPruebaCP19Test extends TestCase
             $this->docente,
             [
                 'fecha_requerida' => $fechaRequerida,
+                'hora_requerida' => '09:00',
+                'hora_termino' => '11:00',
                 'observaciones' => 'Práctica de Laboratorio de Redes - Sección 001D',
             ],
             [
@@ -163,6 +165,8 @@ class CasoPruebaCP19Test extends TestCase
             $this->docente,
             [
                 'fecha_requerida' => Carbon::yesterday()->toDateString(),
+                'hora_requerida' => '09:00',
+                'hora_termino' => '11:00',
                 'observaciones' => 'Intento inválido en fecha pasada',
             ],
             [
@@ -185,6 +189,8 @@ class CasoPruebaCP19Test extends TestCase
             $this->docente,
             [
                 'fecha_requerida' => Carbon::tomorrow()->toDateString(),
+                'hora_requerida' => '09:00',
+                'hora_termino' => '11:00',
             ],
             [
                 [
@@ -205,6 +211,7 @@ class CasoPruebaCP19Test extends TestCase
 
         Volt::test('pages.solicitudes.index')
             ->set('fecha_requerida', Carbon::tomorrow()->toDateString())
+            ->set('hora_termino', '11:00')
             ->set('observaciones', 'Uso en taller móvil')
             ->call('agregarItem', 'equipo', $this->equipo->id)
             ->call('agregarItem', 'insumo', $this->insumoConsumible->id)
@@ -239,6 +246,7 @@ class CasoPruebaCP19Test extends TestCase
             })
             ->assertSee('Total ítems: 1')
             ->set('fecha_requerida', Carbon::tomorrow()->toDateString())
+            ->set('hora_termino', '11:00')
             ->call('registrarSolicitud')
             ->assertHasNoErrors()
             ->assertSee('¡Solicitud registrada exitosamente!');

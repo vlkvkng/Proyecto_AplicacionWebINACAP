@@ -931,7 +931,10 @@ new #[Layout('layouts.app')] class extends Component
                                         @if($sol->hora_requerida)
                                             <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[11px] font-bold">
                                                 <svg class="w-3 h-3 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                                                Hora: {{ \Carbon\Carbon::parse($sol->hora_requerida)->format('H:i') }}
+                                                Inicio: {{ \Carbon\Carbon::parse($sol->hora_requerida)->format('H:i') }}
+                                                @if($sol->hora_termino)
+                                                    · Término: {{ substr($sol->hora_termino, 0, 5) }}
+                                                @endif
                                             </span>
                                         @endif
                                         @if($sol->espacio_destino)

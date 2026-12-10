@@ -131,6 +131,8 @@ class CasoIntegracionPI06Test extends TestCase
                     $usuario,
                     [
                         'fecha_requerida' => Carbon::tomorrow()->toDateString(),
+                        'hora_requerida' => '09:00',
+                        'hora_termino' => '11:00',
                         'observaciones' => "Reserva para cátedra práctica de redes docente {$usuario->name}",
                     ],
                     [

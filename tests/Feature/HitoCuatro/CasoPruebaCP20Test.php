@@ -105,7 +105,7 @@ class CasoPruebaCP20Test extends TestCase
     {
         $solicitud = $this->prestamoService->crearSolicitud(
             $this->docente,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
             [
                 ['insumo_id' => $this->insumoConsumible->id, 'cantidad' => 5.0],
                 ['equipo_id' => $this->equipo->id, 'cantidad' => 1.0],
@@ -140,7 +140,7 @@ class CasoPruebaCP20Test extends TestCase
     {
         $solicitud = $this->prestamoService->crearSolicitud(
             $this->docente,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
             [
                 ['insumo_id' => $this->insumoRetornable->id, 'cantidad' => 2.0],
             ]
@@ -170,7 +170,7 @@ class CasoPruebaCP20Test extends TestCase
     {
         $solicitudConsumible = $this->prestamoService->crearSolicitud(
             $this->docente,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
             [
                 ['insumo_id' => $this->insumoConsumible->id, 'cantidad' => 3.0],
             ]
@@ -200,7 +200,7 @@ class CasoPruebaCP20Test extends TestCase
         // 2. Despacho de retornable
         $solicitudRetornable = $this->prestamoService->crearSolicitud(
             $this->docente,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
             [
                 ['insumo_id' => $this->insumoRetornable->id, 'cantidad' => 1.0],
             ]
@@ -233,7 +233,7 @@ class CasoPruebaCP20Test extends TestCase
 
         $solicitud = $this->prestamoService->crearSolicitud(
             $this->docente,
-            ['fecha_requerida' => Carbon::tomorrow()->toDateString()],
+            ['fecha_requerida' => Carbon::tomorrow()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'],
             [['insumo_id' => $this->insumoConsumible->id, 'cantidad' => 2.0]]
         );
 

@@ -137,6 +137,8 @@ class SimularConcurrenciaPanolCommand extends Command
                             $user,
                             [
                                 'fecha_requerida' => Carbon::tomorrow()->toDateString(),
+                                'hora_requerida' => '09:00',
+                                'hora_termino' => '11:00',
                                 'observaciones' => "Cátedra práctica informática - iteración {$it}",
                             ],
                             [

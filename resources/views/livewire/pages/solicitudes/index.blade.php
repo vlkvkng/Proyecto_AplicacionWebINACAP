@@ -13,6 +13,7 @@ use App\Support\CarreraScope;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
 
@@ -28,6 +29,7 @@ new #[Layout('layouts.app')] class extends Component
     public bool $mostrarModalCrear = false;
     public string $fecha_requerida = '';
     public string $hora_requerida = '08:30';
+    public string $hora_termino = '';
     public string $asignatura_seleccionada = ''; // ID de asignatura o 'otra'
     public ?int $asignatura_id = null;
     public string $tipo_destino = 'laboratorio'; // 'sala' | 'laboratorio'
@@ -125,6 +127,7 @@ new #[Layout('layouts.app')] class extends Component
         Gate::authorize('viewAny', SolicitudMaterial::class);
         $this->fecha_requerida = Carbon::tomorrow()->toDateString();
         $this->hora_requerida = '08:30';
+        $this->hora_termino = '';
         $primerLab = Ubicacion::where('tipo', 'laboratorio')->first() ?? Ubicacion::first();
         if ($primerLab) {
             $this->laboratorio_destino_id = $primerLab->id;
@@ -154,6 +157,7 @@ new #[Layout('layouts.app')] class extends Component
             $this->fecha_requerida = Carbon::tomorrow()->toDateString();
         }
         $this->hora_requerida = '08:30';
+        $this->hora_termino = '';
         $primerAsig = $this->asignaturasDocente()->first();
         $this->asignatura_seleccionada = $primerAsig ? (string) $primerAsig->id : '';
         $this->asignatura_id = $primerAsig?->id;
@@ -327,8 +331,9 @@ new #[Layout('layouts.app')] class extends Component
                 'tipo' => 'insumo',
                 'id' => $insumo->id,
                 'nombre' => $insumo->nombre . ' [' . $insumo->unidad . ']',
-                'cantidad' => 1,
+                'cantidad' => min(1, (float) $insumo->stock_actual),
                 'es_retornable' => (bool) $insumo->es_retornable,
+                'permite_decimales' => UnidadMedida::permiteDecimalesPara($insumo->unidad),
                 'stock_max' => (float) $insumo->stock_actual,
             ];
             session()->flash('info_item', 'Insumo "' . $insumo->nombre . '" agregado a la solicitud.');
@@ -348,19 +353,24 @@ new #[Layout('layouts.app')] class extends Component
 
         $reglas = [
             'fecha_requerida' => 'required|date|after_or_equal:today',
-            'hora_requerida' => 'required|string',
+            'hora_requerida' => 'bail|required|date_format:H:i',
+            'hora_termino' => 'bail|required|date_format:H:i|after:hora_requerida',
             'tipo_destino' => 'required|in:sala,laboratorio',
             'itemsSeleccionados' => 'required|array|min:1',
-            'itemsSeleccionados.*.cantidad' => 'required|numeric|min:1',
+            'itemsSeleccionados.*.cantidad' => 'required|numeric|min:0.01',
         ];
 
         $mensajes = [
             'fecha_requerida.required' => 'La fecha requerida es obligatoria.',
             'fecha_requerida.after_or_equal' => 'La fecha requerida no puede ser anterior a hoy.',
             'hora_requerida.required' => 'La hora requerida es obligatoria para la preparación en pañol.',
+            'hora_requerida.date_format' => 'La hora de inicio debe tener formato HH:MM.',
+            'hora_termino.required' => 'La hora de término es obligatoria.',
+            'hora_termino.date_format' => 'La hora de término debe tener formato HH:MM.',
+            'hora_termino.after' => 'La hora de término debe ser posterior a la hora de inicio del mismo día.',
             'tipo_destino.required' => 'Debe indicar si el destino es SALA o LABORATORIO.',
             'itemsSeleccionados.min' => 'Debe agregar al menos un ítem a la solicitud.',
-            'itemsSeleccionados.*.cantidad.min' => 'La cantidad mínima por ítem es 1.',
+            'itemsSeleccionados.*.cantidad.min' => 'La cantidad mínima por ítem es 0,01; las unidades indivisibles requieren cantidades enteras.',
         ];
 
         if ($this->tipo_destino === 'sala') {
@@ -416,6 +426,7 @@ new #[Layout('layouts.app')] class extends Component
                 [
                     'fecha_requerida' => $this->fecha_requerida,
                     'hora_requerida' => $this->hora_requerida,
+                    'hora_termino' => $this->hora_termino,
                     'asignatura_id' => $asignaturaIdFinal,
                     'ubicacion_destino_id' => $ubicacionDestinoId,
                     'tipo_destino' => $this->tipo_destino,
@@ -430,6 +441,14 @@ new #[Layout('layouts.app')] class extends Component
             $this->mostrarModalCrear = false;
             $this->itemsSeleccionados = [];
             $this->observaciones = '';
+            $this->hora_termino = '';
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $campo => $mensajes) {
+                if ($campo === 'items' || str_starts_with($campo, 'items.')) {
+                    $campo = 'itemsSeleccionados' . substr($campo, 5);
+                }
+                $this->addError($campo, $mensajes[0]);
+            }
         } catch (\Exception $e) {
             session()->flash('error', $e->getMessage());
         }
@@ -799,8 +818,11 @@ new #[Layout('layouts.app')] class extends Component
                                         @if($sol->hora_requerida)
                                             <span class="inline-flex items-center gap-1 text-gray-600">
                                                 <svg class="w-3.5 h-3.5 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                                                Hora: <strong class="text-gray-800">{{ substr($sol->hora_requerida, 0, 5) }} hrs</strong>
+                                                Inicio: <strong class="text-gray-800">{{ substr($sol->hora_requerida, 0, 5) }} hrs</strong>
                                             </span>
+                                        @endif
+                                        @if($sol->hora_termino)
+                                            <span class="text-gray-600">Término: <strong class="text-gray-800">{{ substr($sol->hora_termino, 0, 5) }} hrs</strong></span>
                                         @endif
                                     </div>
                                     <div class="flex items-center gap-1.5 text-gray-700">
@@ -882,7 +904,7 @@ new #[Layout('layouts.app')] class extends Component
                     @endif
 
                     <!-- Parámetros de Fecha y Hora -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <!-- Fecha Requerida -->
                         <div>
                             <label class="block text-xs font-semibold text-gray-700 mb-1">
@@ -902,7 +924,7 @@ new #[Layout('layouts.app')] class extends Component
                         <!-- Hora Requerida -->
                         <div>
                             <label class="block text-xs font-semibold text-gray-700 mb-1">
-                                Hora Requerida <span class="text-red-500">*</span>
+                                Hora de Inicio <span class="text-red-500">*</span>
                             </label>
                             <input
                                 type="time"
@@ -913,7 +935,17 @@ new #[Layout('layouts.app')] class extends Component
                                 <p class="text-[11px] text-red-600 mt-1 font-semibold">{{ $message }}</p>
                             @enderror
                         </div>
+                        <div>
+                            <label for="solicitud-hora-termino" class="block text-xs font-semibold text-gray-700 mb-1">
+                                Hora de Término <span class="text-red-500">*</span>
+                            </label>
+                            <input id="solicitud-hora-termino" type="time" wire:model="hora_termino" required class="w-full text-xs border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500" />
+                            @error('hora_termino')
+                                <p class="text-[11px] text-red-600 mt-1 font-semibold">{{ $message }}</p>
+                            @enderror
+                        </div>
                     </div>
+                    <p class="text-xs text-gray-500">El horario corresponde a una actividad del mismo día. Enviar la solicitud no reserva materiales; la disponibilidad se vuelve a verificar al entregar.</p>
 
                     <!-- Asignatura / Taller Práctico -->
                     <div>
@@ -1049,7 +1081,7 @@ new #[Layout('layouts.app')] class extends Component
                         @else
                             <div class="space-y-2 border border-gray-200 rounded-lg p-3 bg-gray-50/50">
                                 @foreach($itemsSeleccionados as $idx => $it)
-                                    <div class="flex items-center justify-between gap-2 p-2 bg-white rounded border border-gray-200 text-xs">
+                                    <div wire:key="solicitud-item-{{ $it['tipo'] }}-{{ $it['id'] }}" class="flex flex-wrap items-center justify-between gap-2 p-2 bg-white rounded border border-gray-200 text-xs">
                                         <div class="flex-1 min-w-0">
                                             <div class="font-medium text-gray-800 truncate">{{ $it['nombre'] }}</div>
                                             <div class="text-[10px] text-gray-400">
@@ -1061,8 +1093,9 @@ new #[Layout('layouts.app')] class extends Component
                                                 <div class="w-20">
                                                     <input
                                                         type="number"
-                                                        step="1"
-                                                        min="1"
+                                                        step="{{ ($it['permite_decimales'] ?? false) ? '0.01' : '1' }}"
+                                                        min="{{ ($it['permite_decimales'] ?? false) ? '0.01' : '1' }}"
+                                                        @if(isset($it['stock_max'])) max="{{ $it['stock_max'] }}" @endif
                                                         wire:model="itemsSeleccionados.{{ $idx }}.cantidad"
                                                         class="w-full text-xs py-1 px-2 border-gray-300 rounded text-center"
                                                         title="Cantidad solicitada"
@@ -1080,6 +1113,14 @@ new #[Layout('layouts.app')] class extends Component
                                                 &times;
                                             </button>
                                         </div>
+                                        @error('itemsSeleccionados.' . $idx)
+                                            <p class="w-full text-xs text-red-600">{{ $message }}</p>
+                                        @enderror
+                                        @foreach(['cantidad', 'equipo_id', 'insumo_id'] as $campoItem)
+                                            @error('itemsSeleccionados.' . $idx . '.' . $campoItem)
+                                                <p class="w-full text-xs text-red-600">{{ $message }}</p>
+                                            @enderror
+                                        @endforeach
                                     </div>
                                 @endforeach
                             </div>
@@ -1169,6 +1210,18 @@ new #[Layout('layouts.app')] class extends Component
                                 <span class="text-gray-500 font-medium">Revisada Por:</span>
                                 <span class="text-gray-800 ml-1">{{ $solDetalle->revisor->name ?? 'En espera de despacho' }}</span>
                             </div>
+                            @if($solDetalle->hora_requerida)
+                                <div>
+                                    <span class="text-gray-500 font-medium">Inicio:</span>
+                                    <span class="text-gray-800 ml-1">{{ substr($solDetalle->hora_requerida, 0, 5) }} hrs</span>
+                                </div>
+                            @endif
+                            @if($solDetalle->hora_termino)
+                                <div>
+                                    <span class="text-gray-500 font-medium">Término:</span>
+                                    <span class="text-gray-800 ml-1">{{ substr($solDetalle->hora_termino, 0, 5) }} hrs</span>
+                                </div>
+                            @endif
                             @if($solDetalle->motivo_cancelacion)
                                 <div class="col-span-1 sm:col-span-2 text-red-600 font-semibold">
                                     Motivo cancelación: {{ $solDetalle->motivo_cancelacion }}

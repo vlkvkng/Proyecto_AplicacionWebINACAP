@@ -533,7 +533,7 @@ class CatalogosYReservasTest extends TestCase
         app(CatalogoService::class)->asegurarModelo($equipo->marca, $equipo->modelo)->update(['reserva_clases' => 2]);
         $docente = User::factory()->create();
         $panolero = User::factory()->panolero()->create();
-        $solicitud = app(PrestamoService::class)->crearSolicitud($docente, ['fecha_requerida' => now()->toDateString()], [['equipo_id' => $equipo->id, 'cantidad' => 1]]);
+        $solicitud = app(PrestamoService::class)->crearSolicitud($docente, ['fecha_requerida' => now()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'], [['equipo_id' => $equipo->id, 'cantidad' => 1]]);
 
         $entrega = app(PrestamoService::class)->entregarMateriales($solicitud, $panolero, 'Docente Prueba', 'docente');
 
@@ -546,7 +546,7 @@ class CatalogosYReservasTest extends TestCase
         $equipo = $this->equipo();
         $equipo->update(['reservado_clases' => true]);
         $panolero = User::factory()->panolero()->create();
-        $solicitud = app(PrestamoService::class)->crearSolicitud(User::factory()->create(), ['fecha_requerida' => now()->toDateString()], [['equipo_id' => $equipo->id, 'cantidad' => 1]]);
+        $solicitud = app(PrestamoService::class)->crearSolicitud(User::factory()->create(), ['fecha_requerida' => now()->toDateString(), 'hora_requerida' => '09:00', 'hora_termino' => '11:00'], [['equipo_id' => $equipo->id, 'cantidad' => 1]]);
 
         try {
             app(PrestamoService::class)->entregarMateriales($solicitud, $panolero, 'Estudiante Prueba', 'estudiante');

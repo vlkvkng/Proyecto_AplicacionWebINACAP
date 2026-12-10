@@ -24,6 +24,7 @@ class SolicitudMaterial extends Model
         'fecha_solicitud',
         'fecha_requerida',
         'hora_requerida',
+        'hora_termino',
         'estado',
         'observaciones',
         'motivo_cancelacion',

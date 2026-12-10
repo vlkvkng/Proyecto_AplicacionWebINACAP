@@ -21,6 +21,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
@@ -77,7 +78,8 @@ class PrestamoService
      *
      * @param array{
      *     fecha_requerida: string,
-     *     hora_requerida?: ?string,
+     *     hora_requerida: string,
+     *     hora_termino: string,
      *     asignatura_id?: ?int,
      *     ubicacion_destino_id?: ?int,
      *     tipo_destino?: ?string,
@@ -112,7 +114,25 @@ class PrestamoService
             ]);
         }
 
+        Validator::make($datos, [
+            'hora_requerida' => 'bail|required|date_format:H:i',
+            'hora_termino' => 'bail|required|date_format:H:i|after:hora_requerida',
+        ], [
+            'hora_requerida.required' => 'La hora de inicio es obligatoria.',
+            'hora_requerida.date_format' => 'La hora de inicio debe tener formato HH:MM.',
+            'hora_termino.required' => 'La hora de término es obligatoria.',
+            'hora_termino.date_format' => 'La hora de término debe tener formato HH:MM.',
+            'hora_termino.after' => 'La hora de término debe ser posterior a la hora de inicio del mismo día.',
+        ])->validate();
+
         return DB::transaction(function () use ($solicitante, $datos, $items, $fechaReq) {
+            $equipos = Equipo::whereIn('id', array_column($items, 'equipo_id'))
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $insumos = Insumo::whereIn('id', array_column($items, 'insumo_id'))
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $equiposSolicitados = [];
+            $cantidadesInsumos = [];
+
             $solicitud = SolicitudMaterial::create([
                 'solicitante_id' => $solicitante->id,
                 'revisada_por' => null,
@@ -123,7 +143,8 @@ class PrestamoService
                 'espacio_destino' => ! empty($datos['espacio_destino']) ? (string) $datos['espacio_destino'] : null,
                 'fecha_solicitud' => now(),
                 'fecha_requerida' => $fechaReq->toDateString(),
-                'hora_requerida' => ! empty($datos['hora_requerida']) ? (string) $datos['hora_requerida'] : null,
+                'hora_requerida' => $datos['hora_requerida'],
+                'hora_termino' => $datos['hora_termino'],
                 'estado' => 'pendiente',
                 'observaciones' => isset($datos['observaciones']) ? trim($datos['observaciones']) : null,
             ]);
@@ -140,29 +161,49 @@ class PrestamoService
                     ]);
                 }
 
-                if ($cantidad <= 0) {
+                if (! is_finite($cantidad) || $cantidad <= 0) {
                     throw ValidationException::withMessages([
                         "items.{$index}.cantidad" => 'La cantidad solicitada debe ser estrictamente mayor a 0.',
                     ]);
                 }
 
                 if ($equipoId !== null) {
-                    $cantidad = 1.0;
-                    if (! Equipo::where('id', $equipoId)->exists()) {
+                    $equipo = $equipos->get($equipoId);
+                    if (! $equipo) {
                         throw ValidationException::withMessages([
                             "items.{$index}.equipo_id" => "El equipo especificado (ID: {$equipoId}) no existe.",
                         ]);
                     }
+                    if ($equipo->estado !== 'disponible') {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.equipo_id" => "El equipo '{$equipo->nombre}' ya no se encuentra disponible. Retírelo de la solicitud.",
+                        ]);
+                    }
+                    if ($cantidad !== 1.0 || isset($equiposSolicitados[$equipoId])) {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.cantidad" => 'Cada equipo representa una unidad y solo puede solicitarse una vez por solicitud.',
+                        ]);
+                    }
+                    $equiposSolicitados[$equipoId] = true;
                 }
 
                 if ($insumoId !== null) {
-                    $insumo = Insumo::find($insumoId);
+                    $insumo = $insumos->get($insumoId);
                     if (! $insumo) {
                         throw ValidationException::withMessages([
                             "items.{$index}.insumo_id" => "El insumo especificado (ID: {$insumoId}) no existe.",
                         ]);
                     }
                     app(CatalogoService::class)->validarCantidad($insumo->unidad, $cantidad, "items.{$index}.cantidad");
+                    $cantidadesInsumos[$insumoId] = round(($cantidadesInsumos[$insumoId] ?? 0) + $cantidad, 2);
+                    $stockDisponible = (float) $insumo->stock_actual;
+                    if ($cantidadesInsumos[$insumoId] > $stockDisponible) {
+                        $cantidadLegible = FormatoHelper::formatearCantidad($cantidadesInsumos[$insumoId], true);
+                        $stockLegible = FormatoHelper::formatearCantidad($stockDisponible, true);
+                        throw ValidationException::withMessages([
+                            "items.{$index}.cantidad" => "Solicitaste {$cantidadLegible} {$insumo->unidad} de '{$insumo->nombre}', pero actualmente hay {$stockLegible} disponibles. Ajusta la cantidad.",
+                        ]);
+                    }
                 }
 
                 DetalleSolicitud::create([

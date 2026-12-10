@@ -137,6 +137,7 @@ class CasoPruebaCP23Test extends TestCase
             ->call('abrirModalCrear')
             ->set('fecha_requerida', Carbon::tomorrow()->toDateString())
             ->set('hora_requerida', '10:30')
+            ->set('hora_termino', '12:30')
             ->set('asignatura_id', $this->asignaturaRedes->id)
             ->set('ubicacion_destino_id', $this->laboratorio->id)
             ->set('itemsSeleccionados', [
