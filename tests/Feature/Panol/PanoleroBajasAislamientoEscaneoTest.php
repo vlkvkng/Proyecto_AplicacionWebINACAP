@@ -9,6 +9,7 @@ use App\Models\Ubicacion;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Volt\Volt;
 use Tests\TestCase;
 
@@ -292,6 +293,58 @@ class PanoleroBajasAislamientoEscaneoTest extends TestCase
 
         $equipo->refresh();
         $this->assertEquals('pendiente_resolucion', $equipo->estado);
+    }
+
+    public function test_respaldos_de_baja_tienen_enlaces_y_solo_abren_para_usuarios_autorizados(): void
+    {
+        Storage::fake('local');
+
+        $equipo = Equipo::create([
+            'nombre' => 'Equipo con respaldos de baja',
+            'marca' => 'Fluke',
+            'modelo' => '179',
+            'numero_serie' => 'SN-RESPALDOS-BAJA',
+            'codigo_barras' => 'EQ-RESPALDOS-BAJA',
+            'ubicacion_id' => $this->ubicacion->id,
+            'estado' => 'pendiente_resolucion',
+        ]);
+        $propuesta = BajaReemplazo::create([
+            'equipo_id' => $equipo->id,
+            'tipo' => 'baja',
+            'motivo' => 'Reparación inviable según los antecedentes adjuntos.',
+            'estado' => 'propuesta',
+            'propuesta_por' => $this->panolero1->id,
+            'fecha' => now()->toDateString(),
+        ]);
+
+        $respaldos = [];
+        foreach (['informe_tecnico.pdf', 'cotizacion_reparacion.pdf'] as $nombre) {
+            $ruta = 'bajas/documentos/'.$nombre;
+            $contenido = "%PDF-1.4\nRespaldo: {$nombre}";
+            Storage::disk('local')->put($ruta, $contenido);
+            $documento = $propuesta->documentos()->create([
+                'tipo' => 'informe_tecnico',
+                'ruta' => $ruta,
+                'nombre_original' => $nombre,
+                'hash_sha256' => hash('sha256', $contenido),
+                'subido_por' => $this->panolero1->id,
+            ]);
+            $respaldos[] = [$documento, $contenido];
+        }
+
+        $component = Volt::actingAs($this->panolero1)->test('pages.bajas.index');
+
+        foreach ($respaldos as [$documento, $contenido]) {
+            $url = route('documentos.show', $documento);
+            $component->assertSee('href="'.$url.'"', false)
+                ->assertSee($documento->nombre_original);
+            $this->actingAs($this->panolero1)->get($url)->assertOk()->assertStreamedContent($contenido);
+            $this->actingAs($this->admin)->get($url)->assertOk()->assertStreamedContent($contenido);
+        }
+
+        $this->actingAs($this->panolero2)
+            ->get(route('documentos.show', $respaldos[0][0]))
+            ->assertForbidden();
     }
 
     public function test_baja_policy_view_aisla_acceso_entre_panoleros(): void

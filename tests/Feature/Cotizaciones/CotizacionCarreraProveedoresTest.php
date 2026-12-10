@@ -13,6 +13,7 @@ use App\Services\CotizacionService;
 use App\Services\ProveedorService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Volt\Volt;
 use Tests\TestCase;
@@ -48,6 +49,60 @@ class CotizacionCarreraProveedoresTest extends TestCase
             'nombre' => 'Telecomunicaciones y Redes',
             'activa' => true,
         ]);
+    }
+
+    public function test_respaldos_de_cotizacion_tienen_enlaces_y_solo_abren_para_administradores(): void
+    {
+        Storage::fake('local');
+
+        $proveedor = Proveedor::create([
+            'razon_social' => 'Proveedor con respaldos',
+            'rut' => '76.123.456-7',
+            'correo' => 'respaldos@example.com',
+            'tipo' => 'insumos',
+            'activo' => true,
+        ]);
+        $solicitud = SolicitudCotizacion::create([
+            'carrera_id' => $this->carreraInformatica->id,
+            'creada_por' => $this->admin->id,
+            'descripcion' => 'Adquisición con oferta y antecedentes técnicos',
+            'estado' => 'en_evaluacion',
+            'fecha_creacion' => now(),
+        ]);
+        $cotizacion = Cotizacion::create([
+            'solicitud_cotizacion_id' => $solicitud->id,
+            'proveedor_id' => $proveedor->id,
+            'monto_total' => 150000,
+            'fecha_recepcion' => now()->toDateString(),
+        ]);
+
+        $respaldos = [];
+        foreach (['oferta.pdf', 'especificaciones.pdf'] as $nombre) {
+            $ruta = 'cotizaciones/'.$nombre;
+            $contenido = "%PDF-1.4\nPropuesta: {$nombre}";
+            Storage::disk('local')->put($ruta, $contenido);
+            $documento = $cotizacion->documentos()->create([
+                'tipo' => 'cotizacion',
+                'ruta' => $ruta,
+                'nombre_original' => $nombre,
+                'hash_sha256' => hash('sha256', $contenido),
+                'subido_por' => $this->admin->id,
+            ]);
+            $respaldos[] = [$documento, $contenido];
+        }
+
+        $component = Volt::actingAs($this->admin)->test('pages.cotizaciones.index');
+
+        foreach ($respaldos as [$documento, $contenido]) {
+            $url = route('documentos.show', $documento);
+            $component->assertSee('href="'.$url.'"', false)
+                ->assertSee($documento->nombre_original);
+            $this->get($url)->assertOk()->assertStreamedContent($contenido);
+        }
+
+        $this->actingAs(User::factory()->panolero()->create())
+            ->get(route('documentos.show', $respaldos[0][0]))
+            ->assertForbidden();
     }
 
     public function test_proveedor_se_asocia_a_carrera_y_filtro_funciona(): void

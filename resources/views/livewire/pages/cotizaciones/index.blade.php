@@ -599,7 +599,13 @@ new #[Layout('layouts.app')] class extends Component
                                                 </td>
                                                 <td class="px-3 py-2 text-center">
                                                     @if($cot->documentos->isNotEmpty())
-                                                        <span class="text-blue-600">📎 {{ $cot->documentos->first()->nombre_original }}</span>
+                                                        <div class="space-y-1">
+                                                            @foreach($cot->documentos as $documento)
+                                                                <a href="{{ $documento->url() }}" target="_blank" rel="noopener noreferrer" class="block text-blue-600 hover:text-blue-800 hover:underline" title="Abrir respaldo en una nueva pestaña">
+                                                                    📎 {{ $documento->nombreDescarga() }}
+                                                                </a>
+                                                            @endforeach
+                                                        </div>
                                                     @else
                                                         <span class="text-gray-400">Sin archivo</span>
                                                     @endif

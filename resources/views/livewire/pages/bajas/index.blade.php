@@ -237,9 +237,13 @@ new #[Layout('layouts.app')] class extends Component
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-xs">
                                     @if($prop->documentos->isNotEmpty())
-                                        <span class="inline-flex items-center text-blue-600 font-medium">
-                                            📄 {{ $prop->documentos->count() }} documento(s)
-                                        </span>
+                                        <div class="space-y-1">
+                                            @foreach($prop->documentos as $documento)
+                                                <a href="{{ $documento->url() }}" target="_blank" rel="noopener noreferrer" class="block text-blue-600 hover:text-blue-800 hover:underline" title="Abrir respaldo en una nueva pestaña">
+                                                    📄 {{ $documento->nombreDescarga() }}
+                                                </a>
+                                            @endforeach
+                                        </div>
                                     @else
                                         <span class="text-gray-400">Sin adjuntos</span>
                                     @endif
