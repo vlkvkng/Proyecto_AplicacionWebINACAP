@@ -602,7 +602,7 @@ new #[Layout('layouts.app')] class extends Component
                                                     @if($cot->documentos->isNotEmpty())
                                                         <div class="space-y-1">
                                                             @foreach($cot->documentos as $documento)
-                                                                <a href="{{ $documento->url() }}" target="_blank" rel="noopener noreferrer" class="block text-blue-600 hover:text-blue-800 hover:underline" title="Abrir respaldo en una nueva pestaña">
+                                                                <a href="{{ $documento->url() }}" target="_blank" rel="noopener noreferrer" class="block w-48 max-w-full truncate mx-auto text-left text-blue-600 hover:text-blue-800 hover:underline" title="Abrir {{ $documento->nombreDescarga() }} en una nueva pestaña">
                                                                     📎 {{ $documento->nombreDescarga() }}
                                                                 </a>
                                                             @endforeach
@@ -966,13 +966,16 @@ new #[Layout('layouts.app')] class extends Component
 
                         <div>
                             <label class="block text-xs font-semibold text-gray-700 uppercase">Documento de Cotización Adjunto (PDF / Imagen)</label>
-                            <input type="file" wire:model="archivoCotizacion" class="w-full border border-gray-300 rounded-md text-xs p-1" />
+                            <input type="file" wire:model="archivoCotizacion" accept=".pdf,.jpg,.jpeg,.png" class="w-full border border-gray-300 rounded-md text-xs p-1" />
+                            <p class="mt-1 text-xs text-gray-500">Formatos permitidos: PDF, JPG/JPEG o PNG. Máximo 10 MB por archivo.</p>
+                            <p wire:loading wire:target="archivoCotizacion" class="mt-1 text-xs text-gray-500">Cargando archivo...</p>
+                            @error('archivoCotizacion') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                             <p class="text-[10px] text-gray-400 mt-1">El archivo se conservará con cálculo de huella SHA-256 en la tabla de documentos.</p>
                         </div>
 
                         <div class="flex justify-end space-x-2 pt-4 border-t">
                             <button type="button" wire:click="$set('mostrarModalCargarCotizacion', false)" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-md text-sm">Cancelar</button>
-                            <button type="submit" class="px-4 py-2 bg-red-700 hover:bg-red-800 text-white rounded-md text-sm font-semibold">Guardar Cotización</button>
+                            <button type="submit" wire:loading.attr="disabled" wire:target="archivoCotizacion,guardarCotizacion" class="px-4 py-2 bg-red-700 hover:bg-red-800 text-white rounded-md text-sm font-semibold disabled:opacity-50">Guardar Cotización</button>
                         </div>
                     </form>
                 </div>

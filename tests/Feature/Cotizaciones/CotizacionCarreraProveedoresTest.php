@@ -12,10 +12,13 @@ use App\Models\User;
 use App\Services\CotizacionService;
 use App\Services\ProveedorService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Volt\Volt;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\ImagenRespaldoFixture;
 use Tests\TestCase;
 
 class CotizacionCarreraProveedoresTest extends TestCase
@@ -77,7 +80,7 @@ class CotizacionCarreraProveedoresTest extends TestCase
         ]);
 
         $respaldos = [];
-        foreach (['oferta.pdf', 'especificaciones.pdf'] as $nombre) {
+        foreach (['oferta.pdf', 'Especificaciones_tecnicas_completas_de_la_oferta_para_equipamiento_del_laboratorio.pdf'] as $nombre) {
             $ruta = 'cotizaciones/'.$nombre;
             $contenido = "%PDF-1.4\nPropuesta: {$nombre}";
             Storage::disk('local')->put($ruta, $contenido);
@@ -96,6 +99,7 @@ class CotizacionCarreraProveedoresTest extends TestCase
         foreach ($respaldos as [$documento, $contenido]) {
             $url = route('documentos.show', $documento);
             $component->assertSee('href="'.$url.'"', false)
+                ->assertSee('title="Abrir '.$documento->nombre_original.' en una nueva pestaña"', false)
                 ->assertSee($documento->nombre_original);
             $this->get($url)->assertOk()->assertStreamedContent($contenido);
         }
@@ -103,6 +107,67 @@ class CotizacionCarreraProveedoresTest extends TestCase
         $this->actingAs(User::factory()->panolero()->create())
             ->get(route('documentos.show', $respaldos[0][0]))
             ->assertForbidden();
+    }
+
+    public static function formatosDeImagen(): array
+    {
+        return ['PNG' => ['png', 'image/png'], 'JPG' => ['jpg', 'image/jpeg'], 'JPEG' => ['jpeg', 'image/jpeg']];
+    }
+
+    #[DataProvider('formatosDeImagen')]
+    public function test_cotizacion_admite_respaldo_de_imagen_y_permite_abrirlo(string $extension, string $mime): void
+    {
+        Storage::fake('local');
+        [$solicitud, $proveedor] = $this->solicitudConProveedorParaAdjunto();
+
+        Volt::actingAs($this->admin)->test('pages.cotizaciones.index')
+            ->call('abrirCargaCotizacion', $solicitud->id)
+            ->set('proveedorCotizacionId', $proveedor->id)
+            ->set('montoCotizacion', 150000)
+            ->set('archivoCotizacion', ImagenRespaldoFixture::crear($extension))
+            ->call('guardarCotizacion')
+            ->assertHasNoErrors()
+            ->assertSet('mostrarModalCargarCotizacion', false);
+
+        $cotizacion = Cotizacion::where('solicitud_cotizacion_id', $solicitud->id)->firstOrFail();
+        $documento = $cotizacion->documentos()->firstOrFail();
+        $this->assertSame('respaldo.'.$extension, $documento->nombre_original);
+        Storage::disk('local')->assertExists($documento->ruta);
+        $this->get($documento->url())->assertOk()->assertHeader('Content-Type', $mime);
+    }
+
+    public function test_formato_no_permitido_muestra_error_junto_al_archivo_sin_guardar_cotizacion(): void
+    {
+        [$solicitud, $proveedor] = $this->solicitudConProveedorParaAdjunto();
+
+        Volt::actingAs($this->admin)->test('pages.cotizaciones.index')
+            ->call('abrirCargaCotizacion', $solicitud->id)
+            ->set('proveedorCotizacionId', $proveedor->id)
+            ->set('montoCotizacion', 150000)
+            ->set('archivoCotizacion', UploadedFile::fake()->create('oferta.docx', 10, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'))
+            ->call('guardarCotizacion')
+            ->assertHasErrors(['archivoCotizacion'])
+            ->assertSee('El documento de respaldo debe ser PDF, JPG o PNG.')
+            ->assertSet('mostrarModalCargarCotizacion', true);
+
+        $this->assertDatabaseEmpty('cotizaciones');
+        $this->assertDatabaseEmpty('documentos');
+        $this->assertSame('enviada', $solicitud->fresh()->estado);
+    }
+
+    private function solicitudConProveedorParaAdjunto(): array
+    {
+        $proveedor = Proveedor::create([
+            'razon_social' => 'Proveedor de adjuntos', 'rut' => '76.123.456-7',
+            'correo' => 'adjuntos@example.com', 'tipo' => 'insumos', 'activo' => true,
+        ]);
+        $solicitud = SolicitudCotizacion::create([
+            'carrera_id' => $this->carreraInformatica->id, 'creada_por' => $this->admin->id,
+            'descripcion' => 'Solicitud para probar archivos adjuntos', 'estado' => 'enviada', 'fecha_creacion' => now(),
+        ]);
+        $solicitud->envios()->create(['proveedor_id' => $proveedor->id, 'estado' => 'enviado', 'intentos' => 1, 'enviado_en' => now()]);
+
+        return [$solicitud, $proveedor];
     }
 
     public function test_proveedor_se_asocia_a_carrera_y_filtro_funciona(): void

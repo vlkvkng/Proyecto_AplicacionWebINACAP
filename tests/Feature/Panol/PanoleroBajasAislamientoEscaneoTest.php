@@ -8,9 +8,12 @@ use App\Models\Equipo;
 use App\Models\Ubicacion;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Volt\Volt;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\ImagenRespaldoFixture;
 use Tests\TestCase;
 
 class PanoleroBajasAislamientoEscaneoTest extends TestCase
@@ -318,7 +321,7 @@ class PanoleroBajasAislamientoEscaneoTest extends TestCase
         ]);
 
         $respaldos = [];
-        foreach (['informe_tecnico.pdf', 'cotizacion_reparacion.pdf'] as $nombre) {
+        foreach (['informe_tecnico.pdf', 'Cotizacion_de_reparacion_y_reemplazo_con_antecedentes_completos_del_equipo.pdf'] as $nombre) {
             $ruta = 'bajas/documentos/'.$nombre;
             $contenido = "%PDF-1.4\nRespaldo: {$nombre}";
             Storage::disk('local')->put($ruta, $contenido);
@@ -337,6 +340,7 @@ class PanoleroBajasAislamientoEscaneoTest extends TestCase
         foreach ($respaldos as [$documento, $contenido]) {
             $url = route('documentos.show', $documento);
             $component->assertSee('href="'.$url.'"', false)
+                ->assertSee('title="Abrir '.$documento->nombre_original.' en una nueva pestaña"', false)
                 ->assertSee($documento->nombre_original);
             $this->actingAs($this->panolero1)->get($url)->assertOk()->assertStreamedContent($contenido);
             $this->actingAs($this->admin)->get($url)->assertOk()->assertStreamedContent($contenido);
@@ -345,6 +349,61 @@ class PanoleroBajasAislamientoEscaneoTest extends TestCase
         $this->actingAs($this->panolero2)
             ->get(route('documentos.show', $respaldos[0][0]))
             ->assertForbidden();
+    }
+
+    public static function formatosDeImagen(): array
+    {
+        return ['PNG' => ['png', 'image/png'], 'JPG' => ['jpg', 'image/jpeg'], 'JPEG' => ['jpeg', 'image/jpeg']];
+    }
+
+    #[DataProvider('formatosDeImagen')]
+    public function test_propuesta_de_baja_admite_respaldo_de_imagen_y_permite_abrirlo(string $extension, string $mime): void
+    {
+        Storage::fake('local');
+        $equipo = $this->equipoParaAdjunto();
+
+        Volt::actingAs($this->panolero1)->test('pages.bajas.index')
+            ->call('abrirModalProponer')
+            ->set('codigoBarras', $equipo->codigo_barras)
+            ->set('motivo', 'Reparación inviable según el diagnóstico técnico adjunto.')
+            ->set('adjuntos', [ImagenRespaldoFixture::crear($extension)])
+            ->call('guardarPropuesta')
+            ->assertHasNoErrors()
+            ->assertSet('mostrarModalProponer', false);
+
+        $propuesta = BajaReemplazo::where('equipo_id', $equipo->id)->firstOrFail();
+        $documento = $propuesta->documentos()->firstOrFail();
+        $this->assertSame('respaldo.'.$extension, $documento->nombre_original);
+        Storage::disk('local')->assertExists($documento->ruta);
+        $this->get($documento->url())->assertOk()->assertHeader('Content-Type', $mime);
+    }
+
+    public function test_formato_no_permitido_muestra_el_error_de_adjuntos_y_no_guarda_la_baja(): void
+    {
+        $equipo = $this->equipoParaAdjunto();
+
+        Volt::actingAs($this->panolero1)->test('pages.bajas.index')
+            ->call('abrirModalProponer')
+            ->set('codigoBarras', $equipo->codigo_barras)
+            ->set('motivo', 'Reparación inviable según el diagnóstico técnico adjunto.')
+            ->set('adjuntos', [UploadedFile::fake()->create('informe.docx', 10, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')])
+            ->call('guardarPropuesta')
+            ->assertHasErrors(['adjuntos.0'])
+            ->assertSee('Los documentos de respaldo deben estar en formato PDF, JPG o PNG.')
+            ->assertSet('mostrarModalProponer', true);
+
+        $this->assertDatabaseEmpty('bajas_reemplazos');
+        $this->assertDatabaseEmpty('documentos');
+        $this->assertSame('disponible', $equipo->fresh()->estado);
+    }
+
+    private function equipoParaAdjunto(): Equipo
+    {
+        return Equipo::create([
+            'nombre' => 'Equipo con respaldo de prueba', 'marca' => 'Fluke', 'modelo' => '179',
+            'numero_serie' => 'SN-ADJUNTO', 'codigo_barras' => 'EQ-ADJUNTO',
+            'ubicacion_id' => $this->ubicacion->id, 'estado' => 'disponible',
+        ]);
     }
 
     public function test_baja_policy_view_aisla_acceso_entre_panoleros(): void
