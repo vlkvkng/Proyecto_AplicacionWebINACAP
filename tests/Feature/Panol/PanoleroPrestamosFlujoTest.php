@@ -13,6 +13,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Volt\Volt;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class PanoleroPrestamosFlujoTest extends TestCase
@@ -113,6 +114,7 @@ class PanoleroPrestamosFlujoTest extends TestCase
 
         // Alumno solicita en mesón para Sala en Edificio C
         $component = Volt::test('pages.despacho.index')
+            ->call('gotoPage', 2)
             ->call('abrirModalPresencial')
             ->assertSee('Sala / Laboratorio de Destino')
             ->assertSee('SALA')
@@ -129,7 +131,8 @@ class PanoleroPrestamosFlujoTest extends TestCase
             ->set('presencialHoraDevolucion', '17:00')
             ->call('agregarItemPresencial', 'equipo', $this->equipo->id)
             ->call('confirmarPrestamoPresencial')
-            ->assertHasNoErrors();
+            ->assertHasNoErrors()
+            ->assertSet('paginators.page', 1);
 
         $this->assertDatabaseHas('solicitudes_material', [
             'tipo_destino' => 'sala',
@@ -181,6 +184,92 @@ class PanoleroPrestamosFlujoTest extends TestCase
         // Restaurar búsqueda y verificar que reaparece
         $component->set('busquedaRapida', 'Salazar')
             ->assertSee('Profesor Juan Salazar');
+    }
+
+    public static function pestanasPaginadas(): array
+    {
+        return [
+            'abiertas' => ['abiertas'],
+            'vencidas' => ['vencidas'],
+            'historial' => ['historial'],
+        ];
+    }
+
+    #[DataProvider('pestanasPaginadas')]
+    public function test_paginacion_permite_ver_los_cinco_registros_restantes_y_regresar(string $pestana): void
+    {
+        $registros = $this->crearRegistrosPaginados($pestana);
+
+        $component = Volt::actingAs($this->panolero)->test('pages.despacho.index')
+            ->set('pestanaActiva', $pestana)
+            ->assertOk()
+            ->assertSee(array_slice($registros, 0, 15))
+            ->assertDontSee(array_slice($registros, 15))
+            ->assertSee('wire:click="gotoPage(2, \'page\')"', false)
+            ->assertDontSee('href="'.url('/livewire/update').'?page=2"', false);
+
+        $component->call('gotoPage', 2)
+            ->assertOk()
+            ->assertSee(array_slice($registros, 15))
+            ->assertDontSee(array_slice($registros, 0, 15));
+
+        $component->call('previousPage')
+            ->assertOk()
+            ->assertSee(array_slice($registros, 0, 15))
+            ->assertDontSee(array_slice($registros, 15));
+
+        $component->call('nextPage')
+            ->assertOk()
+            ->assertSee(array_slice($registros, 15));
+    }
+
+    #[DataProvider('pestanasPaginadas')]
+    public function test_paginacion_vuelve_al_inicio_al_buscar_desde_la_segunda_pagina(string $pestana): void
+    {
+        $registros = $this->crearRegistrosPaginados($pestana);
+
+        Volt::actingAs($this->panolero)->test('pages.despacho.index')
+            ->set('pestanaActiva', $pestana)
+            ->call('gotoPage', 2)
+            ->set('busquedaRapida', $registros[0])
+            ->assertOk()
+            ->assertSee($registros[0])
+            ->assertDontSee($registros[15])
+            ->set('busquedaRapida', '')
+            ->assertSee(array_slice($registros, 0, 15));
+    }
+
+    public function test_paginacion_vuelve_al_inicio_al_cambiar_de_pestana(): void
+    {
+        $registros = $this->crearRegistrosPaginados('abiertas');
+        Entrega::create([
+            'solicitud_id' => SolicitudMaterial::firstOrFail()->id,
+            'entregado_por' => $this->panolero->id,
+            'receptor_nombre' => 'Receptor del historial',
+            'receptor_tipo' => 'docente',
+            'fecha_entrega' => now(),
+        ]);
+
+        Volt::actingAs($this->panolero)->test('pages.despacho.index')
+            ->call('gotoPage', 2)
+            ->set('pestanaActiva', 'historial')
+            ->assertOk()
+            ->assertSee('Receptor del historial')
+            ->set('pestanaActiva', 'abiertas')
+            ->assertSee($registros[0]);
+    }
+
+    public function test_paginacion_vuelve_al_inicio_al_filtrar_por_estado(): void
+    {
+        $registros = $this->crearRegistrosPaginados('abiertas');
+        SolicitudMaterial::firstOrFail()->update(['estado' => 'aprobada']);
+
+        Volt::actingAs($this->panolero)->test('pages.despacho.index')
+            ->call('gotoPage', 2)
+            ->set('filtroEstado', 'aprobadas')
+            ->assertOk()
+            ->assertSee($registros[19])
+            ->assertDontSee($registros[0]);
     }
 
     public function test_tab_vencidas_detecta_prestamos_a_estudiantes_con_hora_expirada(): void
@@ -371,5 +460,41 @@ class PanoleroPrestamosFlujoTest extends TestCase
 
         // Verificar que la entrega fue marcada como reportada
         $this->assertNotNull($entregaEstudianteVencida->fresh()->reportado_en);
+    }
+
+    private function crearRegistrosPaginados(string $pestana): array
+    {
+        $registros = [];
+        for ($i = 1; $i <= 20; $i++) {
+            $nombre = sprintf('Registro paginado %02d', $i);
+            $solicitud = SolicitudMaterial::create([
+                'solicitante_id' => $this->docente->id,
+                'fecha_solicitud' => now()->subDay(),
+                'fecha_requerida' => now()->subDay()->toDateString(),
+                'hora_requerida' => '08:00',
+                'hora_termino' => '10:00',
+                'estado' => match ($pestana) {
+                    'abiertas' => 'pendiente',
+                    'vencidas' => 'entregada_abierta',
+                    'historial' => 'cerrada',
+                },
+                'observaciones' => $nombre,
+            ]);
+
+            if ($pestana !== 'abiertas') {
+                Entrega::create([
+                    'solicitud_id' => $solicitud->id,
+                    'entregado_por' => $this->panolero->id,
+                    'receptor_nombre' => $nombre,
+                    'receptor_tipo' => 'estudiante',
+                    'fecha_entrega' => now()->subDay()->setTime(8, 0),
+                    'hora_devolucion_acordada' => sprintf('09:%02d:00', $i),
+                ]);
+            }
+
+            $registros[] = $nombre;
+        }
+
+        return $pestana === 'vencidas' ? $registros : array_reverse($registros);
     }
 }

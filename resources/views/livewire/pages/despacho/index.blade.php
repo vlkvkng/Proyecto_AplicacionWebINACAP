@@ -17,9 +17,12 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
+use Livewire\WithPagination;
 
 new #[Layout('layouts.app')] class extends Component
 {
+    use WithPagination;
+
     public string $pestanaActiva = 'abiertas'; // abiertas, vencidas, historial (compatible con legacy: solicitudes, activos)
     public string $filtroEstado = 'todas'; // todas, pendientes, aprobadas, entregadas_abiertas, cerradas
     public string $busquedaRapida = '';
@@ -107,6 +110,13 @@ new #[Layout('layouts.app')] class extends Component
     public function mount(): void
     {
         Gate::authorize('viewAny', Entrega::class);
+    }
+
+    public function updated($propiedad): void
+    {
+        if (in_array($propiedad, ['pestanaActiva', 'busquedaRapida', 'filtroEstado'], true)) {
+            $this->resetPage();
+        }
     }
 
     public function conteoAbiertas(): int
@@ -706,6 +716,7 @@ new #[Layout('layouts.app')] class extends Component
             session()->flash('mensaje', "¡Préstamo presencial despachado exitosamente al alumno {$this->presencialNombre}! Material registrado en préstamos activos.");
             $this->mostrarModalPresencial = false;
             $this->pestanaActiva = 'abiertas';
+            $this->resetPage();
         } catch (\Illuminate\Validation\ValidationException $e) {
             $this->errorModalPresencial = collect($e->errors())->flatten()->first();
         } catch (EquipoNoDisponibleException|StockInsuficienteException|StockReservadoClasesException|OperacionDuplicadaException $e) {
