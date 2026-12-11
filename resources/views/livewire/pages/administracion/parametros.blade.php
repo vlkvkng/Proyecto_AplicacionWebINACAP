@@ -10,6 +10,8 @@ new #[Layout('layouts.app')] class extends Component
     public int $alerta_mantenimiento_dias = 90;
     public int $minimo_cotizaciones_adjudicacion = 3;
     public bool $notificar_incidencias_pdf = true;
+    public string $horario_atencion_inicio = ParametroSistema::HORARIO_INICIO_DEFECTO;
+    public string $horario_atencion_termino = ParametroSistema::HORARIO_TERMINO_DEFECTO;
 
     public function mount(): void
     {
@@ -20,6 +22,8 @@ new #[Layout('layouts.app')] class extends Component
         $this->alerta_mantenimiento_dias = (int) ParametroSistema::get('alerta_mantenimiento_dias', 90);
         $this->minimo_cotizaciones_adjudicacion = (int) ParametroSistema::get('minimo_cotizaciones_adjudicacion', 3);
         $this->notificar_incidencias_pdf = (bool) ParametroSistema::get('notificar_incidencias_pdf', true);
+        $this->horario_atencion_inicio = (string) ParametroSistema::get('horario_atencion_inicio', ParametroSistema::HORARIO_INICIO_DEFECTO);
+        $this->horario_atencion_termino = (string) ParametroSistema::get('horario_atencion_termino', ParametroSistema::HORARIO_TERMINO_DEFECTO);
     }
 
     public function guardar(): void
@@ -29,9 +33,16 @@ new #[Layout('layouts.app')] class extends Component
             'alerta_mantenimiento_dias' => 'required|integer|min:1|max:365',
             'minimo_cotizaciones_adjudicacion' => 'required|integer|in:2,3',
             'notificar_incidencias_pdf' => 'boolean',
+            'horario_atencion_inicio' => 'required|date_format:H:i',
+            'horario_atencion_termino' => 'required|date_format:H:i|after:horario_atencion_inicio',
         ], [
             'alerta_mantenimiento_dias.required' => 'La frecuencia de alertas es obligatoria.',
             'minimo_cotizaciones_adjudicacion.in' => 'El mínimo de cotizaciones debe ser 2 o 3 según la normativa institucional.',
+            'horario_atencion_inicio.required' => 'La hora de inicio de atención es obligatoria.',
+            'horario_atencion_inicio.date_format' => 'La hora de inicio debe tener formato HH:MM.',
+            'horario_atencion_termino.required' => 'La hora de término de atención es obligatoria.',
+            'horario_atencion_termino.date_format' => 'La hora de término debe tener formato HH:MM.',
+            'horario_atencion_termino.after' => 'La hora de término debe ser posterior a la hora de inicio.',
         ]);
 
         ParametroSistema::set(
@@ -53,6 +64,20 @@ new #[Layout('layouts.app')] class extends Component
             $this->notificar_incidencias_pdf,
             'boolean',
             'Activa el despacho por cola de correo del PDF formal de incidencias a Pañoleros y Administradores'
+        );
+
+        ParametroSistema::set(
+            'horario_atencion_inicio',
+            $this->horario_atencion_inicio,
+            'string',
+            'Hora de inicio del horario de préstamo (formato HH:MM)'
+        );
+
+        ParametroSistema::set(
+            'horario_atencion_termino',
+            $this->horario_atencion_termino,
+            'string',
+            'Hora de término del horario de préstamo (formato HH:MM)'
         );
 
         session()->flash('mensaje', 'Parámetros del sistema actualizados en tiempo real.');
@@ -81,6 +106,28 @@ new #[Layout('layouts.app')] class extends Component
     <!-- Formulario de Parámetros -->
     <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-6">
         <p class="text-sm text-slate-600">Las reservas para clases se configuran por producto desde Equipos e Insumos.</p>
+
+        <!-- 1. Horario de Atención de Préstamos -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start pb-5 border-b border-slate-100">
+            <div class="md:col-span-2">
+                <label class="block text-sm font-bold text-slate-900">Horario de Atención de Préstamos</label>
+                <p class="text-xs text-slate-500 mt-0.5">
+                    Los bloques de préstamo solicitados por los docentes deben iniciar y terminar dentro de este rango. El préstamo presencial en mesón queda exento.
+                </p>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Inicio</label>
+                    <input wire:model="horario_atencion_inicio" type="time" class="w-full text-sm rounded-lg border-slate-300 focus:border-red-600 focus:ring-red-600">
+                    @error('horario_atencion_inicio') <span class="text-[11px] text-red-600 font-semibold">{{ $message }}</span> @enderror
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Término</label>
+                    <input wire:model="horario_atencion_termino" type="time" class="w-full text-sm rounded-lg border-slate-300 focus:border-red-600 focus:ring-red-600">
+                    @error('horario_atencion_termino') <span class="text-[11px] text-red-600 font-semibold">{{ $message }}</span> @enderror
+                </div>
+            </div>
+        </div>
 
         <!-- 2. Mínimo de Cotizaciones para Adjudicación -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-start pb-5 border-b border-slate-100">

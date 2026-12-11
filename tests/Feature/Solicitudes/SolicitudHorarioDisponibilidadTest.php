@@ -5,6 +5,7 @@ namespace Tests\Feature\Solicitudes;
 use App\Models\Carrera;
 use App\Models\Equipo;
 use App\Models\Insumo;
+use App\Models\ParametroSistema;
 use App\Models\SolicitudMaterial;
 use App\Models\Ubicacion;
 use App\Models\User;
@@ -60,13 +61,13 @@ class SolicitudHorarioDisponibilidadTest extends TestCase
     public static function horariosLimiteValidos(): array
     {
         return [
-            'inicio a medianoche' => ['00:00', '00:01'],
-            'último minuto del día' => ['23:58', '23:59'],
+            'inicio del horario' => ['08:00', '08:01'],
+            'fin del horario' => ['21:59', '22:00'],
         ];
     }
 
     #[DataProvider('horariosLimiteValidos')]
-    public function test_acepta_limites_validos_del_horario_en_el_mismo_dia(string $inicio, string $termino): void
+    public function test_acepta_limites_validos_del_horario_de_atencion(string $inicio, string $termino): void
     {
         $docente = User::factory()->docente()->create();
         $insumo = $this->insumo();
@@ -359,6 +360,125 @@ class SolicitudHorarioDisponibilidadTest extends TestCase
 
         $this->assertDatabaseHas('detalle_solicitud', ['insumo_id' => $insumo->id, 'cantidad_solicitada' => 0.3]);
         $this->assertSame(0.3, (float) $insumo->fresh()->stock_actual);
+    }
+
+    public function test_servicio_rechaza_solicitud_antes_del_horario_de_atencion(): void
+    {
+        $docente = User::factory()->docente()->create();
+        $insumo = $this->insumo();
+
+        try {
+            app(PrestamoService::class)->crearSolicitud(
+                $docente,
+                [...$this->horario(), 'hora_requerida' => '01:00', 'hora_termino' => '02:00'],
+                [['insumo_id' => $insumo->id, 'cantidad' => 1]]
+            );
+            $this->fail('No debe permitirse solicitar un bloque antes del horario de atención.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['El horario de préstamo comienza a las 08:00 hrs.'], $e->errors()['hora_requerida']);
+        }
+
+        $this->assertDatabaseEmpty('solicitudes_material');
+        $this->assertDatabaseEmpty('detalle_solicitud');
+    }
+
+    public function test_servicio_rechaza_solicitud_que_termina_despues_del_horario_de_atencion(): void
+    {
+        $docente = User::factory()->docente()->create();
+        $insumo = $this->insumo();
+
+        try {
+            app(PrestamoService::class)->crearSolicitud(
+                $docente,
+                [...$this->horario(), 'hora_requerida' => '21:00', 'hora_termino' => '23:00'],
+                [['insumo_id' => $insumo->id, 'cantidad' => 1]]
+            );
+            $this->fail('No debe permitirse solicitar un bloque que termine después del horario de atención.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['El horario de préstamo termina a las 22:00 hrs.'], $e->errors()['hora_termino']);
+        }
+
+        $this->assertDatabaseEmpty('solicitudes_material');
+        $this->assertDatabaseEmpty('detalle_solicitud');
+    }
+
+    public function test_horario_de_atencion_configurado_se_aplica_a_las_solicitudes(): void
+    {
+        ParametroSistema::set('horario_atencion_inicio', '09:00', 'string');
+        ParametroSistema::set('horario_atencion_termino', '18:00', 'string');
+        $docente = User::factory()->docente()->create();
+        $insumo = $this->insumo();
+        $service = app(PrestamoService::class);
+
+        try {
+            $service->crearSolicitud(
+                $docente,
+                [...$this->horario(), 'hora_requerida' => '08:30', 'hora_termino' => '10:00'],
+                [['insumo_id' => $insumo->id, 'cantidad' => 1]]
+            );
+            $this->fail('Debe usarse el horario configurado, no el valor por defecto.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['El horario de préstamo comienza a las 09:00 hrs.'], $e->errors()['hora_requerida']);
+        }
+
+        $solicitud = $service->crearSolicitud(
+            $docente,
+            [...$this->horario(), 'hora_requerida' => '09:00', 'hora_termino' => '18:00'],
+            [['insumo_id' => $insumo->id, 'cantidad' => 1]]
+        );
+
+        $this->assertSame('pendiente', $solicitud->estado);
+    }
+
+    public function test_prestamo_presencial_en_meson_queda_exento_del_horario_de_atencion(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-09 23:30:00', 'America/Santiago'));
+        ParametroSistema::set('horario_atencion_inicio', '08:00', 'string');
+        ParametroSistema::set('horario_atencion_termino', '22:00', 'string');
+
+        $equipo = $this->equipo();
+        $entrega = app(PrestamoService::class)->registrarPrestamoPresencialEnMeson(
+            User::factory()->panolero()->create(),
+            [
+                'nombre' => 'Estudiante Nocturno',
+                'rut' => '20.987.654-K',
+                'credencial_verificada' => true,
+                'hora_devolucion_acordada' => '23:55:00',
+                'ubicacion_destino_id' => $this->ubicacion()->id,
+            ],
+            [['tipo' => 'equipo', 'id' => $equipo->id, 'cantidad' => 1]]
+        );
+
+        $this->assertNotNull($entrega->id);
+        $this->assertSame('prestado', $equipo->fresh()->estado);
+    }
+
+    public function test_admin_puede_configurar_el_horario_de_atencion(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        Volt::actingAs($admin)->test('pages.administracion.parametros')
+            ->set('horario_atencion_inicio', '07:30')
+            ->set('horario_atencion_termino', '21:30')
+            ->call('guardar')
+            ->assertHasNoErrors()
+            ->assertSee('Parámetros del sistema actualizados en tiempo real.');
+
+        $this->assertSame('07:30', ParametroSistema::get('horario_atencion_inicio'));
+        $this->assertSame('21:30', ParametroSistema::get('horario_atencion_termino'));
+    }
+
+    public function test_admin_no_puede_guardar_un_horario_invertido(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        Volt::actingAs($admin)->test('pages.administracion.parametros')
+            ->set('horario_atencion_inicio', '18:00')
+            ->set('horario_atencion_termino', '08:00')
+            ->call('guardar')
+            ->assertHasErrors(['horario_atencion_termino']);
+
+        $this->assertNull(ParametroSistema::get('horario_atencion_inicio'));
     }
 
     private function horario(): array

@@ -14,6 +14,7 @@ use App\Models\Equipo;
 use App\Models\Falla;
 use App\Models\Insumo;
 use App\Models\MovimientoInventario;
+use App\Models\ParametroSistema;
 use App\Models\SolicitudMaterial;
 use App\Models\Ubicacion;
 use App\Models\User;
@@ -76,6 +77,63 @@ class PrestamoService
     }
 
     /**
+     * Valida que el bloque de préstamo solicitado caiga dentro del horario de atención configurado.
+     */
+    protected function validarHorarioAtencion(string $horaRequerida, string $horaTermino): void
+    {
+        [$inicio, $termino] = $this->horarioAtencion();
+
+        if ($this->minutosDelDia($horaRequerida) < $this->minutosDelDia($inicio)) {
+            throw ValidationException::withMessages([
+                'hora_requerida' => "El horario de préstamo comienza a las {$inicio} hrs.",
+            ]);
+        }
+
+        if ($this->minutosDelDia($horaTermino) > $this->minutosDelDia($termino)) {
+            throw ValidationException::withMessages([
+                'hora_termino' => "El horario de préstamo termina a las {$termino} hrs.",
+            ]);
+        }
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    protected function horarioAtencion(): array
+    {
+        $inicio = $this->normalizarHora((string) ParametroSistema::get('horario_atencion_inicio', ParametroSistema::HORARIO_INICIO_DEFECTO));
+        $termino = $this->normalizarHora((string) ParametroSistema::get('horario_atencion_termino', ParametroSistema::HORARIO_TERMINO_DEFECTO));
+
+        $inicio ??= ParametroSistema::HORARIO_INICIO_DEFECTO;
+        $termino ??= ParametroSistema::HORARIO_TERMINO_DEFECTO;
+
+        if ($this->minutosDelDia($termino) <= $this->minutosDelDia($inicio)) {
+            return [ParametroSistema::HORARIO_INICIO_DEFECTO, ParametroSistema::HORARIO_TERMINO_DEFECTO];
+        }
+
+        return [$inicio, $termino];
+    }
+
+    protected function normalizarHora(string $hora): ?string
+    {
+        $hora = trim($hora);
+
+        if (! preg_match('/^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/', $hora)) {
+            return null;
+        }
+
+        return substr($hora, 0, 5);
+    }
+
+    protected function minutosDelDia(string $hora): int
+    {
+        $normalizada = $this->normalizarHora($hora) ?? '00:00';
+        [$horas, $minutos] = array_map('intval', explode(':', $normalizada));
+
+        return ($horas * 60) + $minutos;
+    }
+
+    /**
      * Registra una nueva solicitud de materiales anticipada (CP-19).
      *
      * @param array{
@@ -126,6 +184,8 @@ class PrestamoService
             'hora_termino.date_format' => 'La hora de término debe tener formato HH:MM.',
             'hora_termino.after' => 'La hora de término debe ser posterior a la hora de inicio del mismo día.',
         ])->validate();
+
+        $this->validarHorarioAtencion($datos['hora_requerida'], $datos['hora_termino']);
 
         return DB::transaction(function () use ($solicitante, $datos, $items, $fechaReq) {
             $equipos = Equipo::whereIn('id', array_column($items, 'equipo_id'))

@@ -9,6 +9,10 @@ class ParametroSistema extends Model
 {
     use HasFactory;
 
+    public const HORARIO_INICIO_DEFECTO = '08:00';
+
+    public const HORARIO_TERMINO_DEFECTO = '22:00';
+
     protected $table = 'parametros_sistema';
 
     protected $fillable = [
