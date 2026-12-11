@@ -391,6 +391,28 @@ class SolicitudNoPresentacionTest extends TestCase
             ->assertSee('NO SE PRESENTÓ');
     }
 
+    public function test_historial_muestra_entregas_reales_y_excluye_solicitudes_sin_retiro(): void
+    {
+        [$docente, $noPresentada, , $equipo] = $this->escenario();
+        $panolero = User::factory()->panolero()->create();
+        $service = app(PrestamoService::class);
+        $solicitudReal = $service->crearSolicitud($docente, [
+            'fecha_requerida' => '2026-12-09', 'hora_requerida' => '09:00', 'hora_termino' => '11:00',
+        ], [['equipo_id' => $equipo->id, 'cantidad' => 1]]);
+        $entrega = $service->entregarMateriales($solicitudReal, $panolero, $docente->nombre, 'docente');
+        $service->marcarNoSePresento($noPresentada, $panolero);
+
+        $component = Volt::actingAs($panolero)->test('pages.despacho.index')
+            ->set('pestanaActiva', 'historial')
+            ->assertSee('#ENT-'.str_pad((string) $entrega->id, 5, '0', STR_PAD_LEFT))
+            ->assertDontSee('No presentación registrada');
+
+        $this->assertSame([$entrega->id], $component->instance()->historialEntregas()->pluck('id')->all());
+        $this->assertSame('entregada_abierta', $solicitudReal->fresh()->estado);
+        $this->assertSame('no_se_presento', $noPresentada->fresh()->estado);
+        $this->assertSame(0, $noPresentada->entregas()->count());
+    }
+
     private function escenario(string $estado = 'pendiente', string $fecha = '2026-12-09'): array
     {
         $docente = User::factory()->docente()->create();
