@@ -502,7 +502,7 @@ new #[Layout('layouts.app')] class extends Component
 
     public function disponibilidad(PrestamoService $prestamoService)
     {
-        return $prestamoService->consultarDisponibilidad($this->buscarDisponibilidad);
+        return $prestamoService->consultarDisponibilidad($this->buscarDisponibilidad, $this->filtroTipoItem);
     }
 }; ?>
 
@@ -604,21 +604,33 @@ new #[Layout('layouts.app')] class extends Component
             </div>
 
             <!-- Buscador reactivo -->
-            <div class="relative mb-3">
-                <input
-                    type="text"
-                    wire:model.live.debounce.300ms="buscarDisponibilidad"
-                    placeholder="Buscar equipo o insumo..."
-                    class="w-full text-sm pl-9 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500"
-                />
-                <svg class="w-4 h-4 text-gray-400 absolute left-3 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-                </svg>
+            <div class="flex items-center gap-2 mb-3">
+                <div class="relative flex-1">
+                    <input
+                        type="text"
+                        wire:model.live.debounce.300ms="buscarDisponibilidad"
+                        placeholder="Buscar equipo o insumo..."
+                        class="w-full text-sm pl-9 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500"
+                    />
+                    <svg class="w-4 h-4 text-gray-400 absolute left-3 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                    </svg>
+                </div>
+                <select
+                    wire:model.live="filtroTipoItem"
+                    aria-label="Filtrar por tipo de material"
+                    class="text-xs border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500 py-2"
+                >
+                    <option value="todos">Todos</option>
+                    <option value="equipos">Equipos</option>
+                    <option value="insumos">Insumos</option>
+                </select>
             </div>
 
             <!-- Listado con pestañas de Equipos e Insumos -->
             @php $disp = $this->disponibilidad(app(PrestamoService::class)); @endphp
             <div class="space-y-4 max-h-[600px] overflow-y-auto pr-1">
+                @if($filtroTipoItem !== 'insumos')
                 <!-- Sección Equipos Disponibles -->
                 <div>
                     <h3 class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2 flex items-center justify-between">
@@ -665,7 +677,9 @@ new #[Layout('layouts.app')] class extends Component
                         </div>
                     @endif
                 </div>
+                @endif
 
+                @if($filtroTipoItem !== 'equipos')
                 <!-- Sección Insumos en Stock -->
                 <div>
                     <h3 class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2 flex items-center justify-between">
@@ -679,16 +693,19 @@ new #[Layout('layouts.app')] class extends Component
                             @foreach($disp['insumos'] as $ins)
                                 <div class="p-2.5 rounded-lg border border-gray-100 bg-gray-50/70 hover:bg-white hover:border-gray-300 transition text-xs">
                                     <div class="flex items-start justify-between gap-2">
-                                        <div>
-                                            <div class="font-semibold text-gray-800">{{ $ins->nombre }}</div>
-                                            <div class="text-[11px] text-gray-500">
-                                                Stock: <span class="font-bold {{ (float)$ins->stock_actual <= (float)$ins->stock_minimo ? 'text-amber-600' : 'text-emerald-600' }}">{{ FormatoHelper::formatearCantidad($ins->stock_actual, UnidadMedida::permiteDecimalesPara($ins->unidad)) }} {{ $ins->unidad }}</span>
-                                                &bull;
-                                                @if($ins->es_retornable)
-                                                    <span class="text-indigo-600 font-medium">Retornable</span>
-                                                @else
-                                                    <span class="text-gray-500 font-medium">Consumible</span>
-                                                @endif
+                                        <div class="flex items-start gap-2.5 min-w-0">
+                                            <x-insumo-foto-miniatura :insumo="$ins" />
+                                            <div class="min-w-0">
+                                                <div class="font-semibold text-gray-800">{{ $ins->nombre }}</div>
+                                                <div class="text-[11px] text-gray-500">
+                                                    Stock: <span class="font-bold {{ (float)$ins->stock_actual <= (float)$ins->stock_minimo ? 'text-amber-600' : 'text-emerald-600' }}">{{ FormatoHelper::formatearCantidad($ins->stock_actual, UnidadMedida::permiteDecimalesPara($ins->unidad)) }} {{ $ins->unidad }}</span>
+                                                    &bull;
+                                                    @if($ins->es_retornable)
+                                                        <span class="text-indigo-600 font-medium">Retornable</span>
+                                                    @else
+                                                        <span class="text-gray-500 font-medium">Consumible</span>
+                                                    @endif
+                                                </div>
                                             </div>
                                         </div>
                                         @if((float)$ins->stock_actual > 0)
@@ -720,6 +737,7 @@ new #[Layout('layouts.app')] class extends Component
                         </div>
                     @endif
                 </div>
+                @endif
             </div>
         </div>
 
@@ -763,7 +781,7 @@ new #[Layout('layouts.app')] class extends Component
                 </div>
             @else
                 <!-- Lista responsiva adaptable a móviles -->
-                <div class="space-y-3">
+                <div class="space-y-3 max-h-[600px] overflow-y-auto overscroll-contain pr-1" tabindex="0" role="region" aria-label="Mis solicitudes registradas">
                     @foreach($listaSolicitudes as $sol)
                         <div class="p-4 rounded-xl border border-gray-200 hover:border-gray-300 transition bg-white shadow-xs">
                             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 pb-2.5">

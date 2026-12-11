@@ -48,8 +48,9 @@ class PrestamoService
      *     equipos: Collection<int, Equipo>
      * }
      */
-    public function consultarDisponibilidad(?string $busqueda = null): array
+    public function consultarDisponibilidad(?string $busqueda = null, string $tipo = 'todos'): array
     {
+        $tipo = in_array($tipo, ['equipos', 'insumos'], true) ? $tipo : 'todos';
         $insumosQuery = Insumo::with('ubicacion');
         $equiposQuery = Equipo::with('ubicacion')->where('estado', 'disponible');
 
@@ -69,8 +70,8 @@ class PrestamoService
         }
 
         return [
-            'insumos' => $insumosQuery->orderBy('nombre')->get(),
-            'equipos' => $equiposQuery->orderBy('nombre')->get(),
+            'insumos' => $tipo === 'equipos' ? (new Insumo)->newCollection() : $insumosQuery->orderBy('nombre')->get(),
+            'equipos' => $tipo === 'insumos' ? (new Equipo)->newCollection() : $equiposQuery->orderBy('nombre')->get(),
         ];
     }
 

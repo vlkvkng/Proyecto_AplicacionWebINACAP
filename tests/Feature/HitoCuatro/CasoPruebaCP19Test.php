@@ -112,6 +112,32 @@ class CasoPruebaCP19Test extends TestCase
         $this->assertCount(2, $disponibilidadInsumos['insumos']);
     }
 
+    public function test_docente_filtra_disponibilidad_por_equipo_o_insumo(): void
+    {
+        $soloEquipos = $this->prestamoService->consultarDisponibilidad(null, 'equipos');
+        $this->assertNotEmpty($soloEquipos['equipos']);
+        $this->assertCount(0, $soloEquipos['insumos']);
+
+        $soloInsumos = $this->prestamoService->consultarDisponibilidad(null, 'insumos');
+        $this->assertCount(0, $soloInsumos['equipos']);
+        $this->assertNotEmpty($soloInsumos['insumos']);
+
+        $todos = $this->prestamoService->consultarDisponibilidad(null, 'desconocido');
+        $this->assertNotEmpty($todos['equipos']);
+        $this->assertNotEmpty($todos['insumos']);
+    }
+
+    public function test_panel_de_solicitud_oculta_la_seccion_no_filtrada(): void
+    {
+        Volt::actingAs($this->docente)->test('pages.solicitudes.index')
+            ->set('filtroTipoItem', 'equipos')
+            ->assertSee('Equipos Disponibles')
+            ->assertDontSee('Insumos con Existencias')
+            ->set('filtroTipoItem', 'insumos')
+            ->assertSee('Insumos con Existencias')
+            ->assertDontSee('Equipos Disponibles');
+    }
+
     /**
      * CP-19: Solicitar materiales anticipadamente capturando solicitante, ítems, cantidades y fecha requerida.
      */
