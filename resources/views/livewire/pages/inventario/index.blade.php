@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Insumo;
+use App\Models\CambioUnidadInsumo;
 use App\Models\UnidadMedida;
 use App\Services\CatalogoService;
 use App\Services\FormatoHelper;
@@ -12,10 +13,14 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Volt\Component;
+use Livewire\WithFileUploads;
 
 new #[Layout('layouts.app')] class extends Component
 {
+    use WithFileUploads;
+
     public string $buscar = '';
     public bool $soloCriticos = false;
     public ?int $filtroUbicacionId = null;
@@ -36,6 +41,10 @@ new #[Layout('layouts.app')] class extends Component
     public string $minimoReposicion = '';
     public string $reservaClases = '';
     public ?int $ubicacion_id = null;
+    public $fotografia = null;
+    public bool $eliminarFotografia = false;
+    #[Locked]
+    public ?int $insumoEditarId = null;
 
     // Modal Movimiento (Ingreso / Salida / Ajuste)
     public bool $mostrarModalMovimiento = false;
@@ -43,6 +52,9 @@ new #[Layout('layouts.app')] class extends Component
     public string $tipoOperacion = 'ingreso'; // ingreso, salida, ajuste
     public ?float $cantidadMovimiento = null;
     public string $justificacionAjuste = '';
+    public string $unidadAjuste = '';
+    #[Locked]
+    public string $unidadOriginalAjuste = '';
 
     public function mount(): void
     {
@@ -104,6 +116,27 @@ new #[Layout('layouts.app')] class extends Component
         return $this->insumoSeleccionadoId ? Insumo::find($this->insumoSeleccionadoId) : null;
     }
 
+    public function ultimoCambioUnidad(): ?CambioUnidadInsumo
+    {
+        return $this->insumoSeleccionadoId
+            ? CambioUnidadInsumo::with('usuario')->where('insumo_id', $this->insumoSeleccionadoId)->latest('id')->first()
+            : null;
+    }
+
+    public function updatedUnidadAjuste(string $valor): void
+    {
+        $this->cantidadMovimiento = null;
+        if ($valor === $this->unidadOriginalAjuste) {
+            $insumo = $this->insumoMovimiento();
+            $this->minimoReposicion = (string) $insumo?->stock_minimo;
+            $this->reservaClases = (string) $insumo?->stock_minimo_clases;
+        } else {
+            $this->minimoReposicion = '';
+            $this->reservaClases = '';
+        }
+        $this->resetValidation();
+    }
+
     public function totalCriticos(): int
     {
         return Insumo::whereRaw('stock_actual <= stock_minimo')->count();
@@ -121,6 +154,7 @@ new #[Layout('layouts.app')] class extends Component
     {
         Gate::authorize('create', Insumo::class);
         $this->resetErrorBag();
+        $this->reset(['fotografia', 'eliminarFotografia', 'insumoEditarId', 'mostrarNuevaUnidad']);
         $this->codigo_barras = 'INS-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
         $this->nombre = '';
         $this->unidad = UnidadMedida::where('activo', true)->where('clave', 'unidad')->value('nombre') ?? UnidadMedida::where('activo', true)->orderBy('nombre')->value('nombre') ?? '';
@@ -133,28 +167,89 @@ new #[Layout('layouts.app')] class extends Component
 
     public function guardarInsumo(InventarioService $inventarioService): void
     {
-        Gate::authorize('create', Insumo::class);
-        $this->validate(['unidad' => ['required', \Illuminate\Validation\Rule::exists('unidades_medida', 'nombre')->where('activo', true)]]);
+        $insumo = $this->insumoEditarId ? Insumo::findOrFail($this->insumoEditarId) : null;
+        Gate::authorize($insumo ? 'update' : 'create', $insumo ?? Insumo::class);
+        $reglas = [
+            'nombre' => 'required|string|max:255',
+            'ubicacion_id' => 'required|integer|exists:ubicaciones,id',
+            'es_retornable' => 'boolean',
+            'fotografia' => 'nullable|file|mimes:jpg,jpeg,png,webp|max:5120',
+        ];
+        if (! $insumo) {
+            $reglas['unidad'] = ['required', \Illuminate\Validation\Rule::exists('unidades_medida', 'nombre')->where('activo', true)];
+        }
+        $this->validate($reglas, [
+            'nombre.required' => 'El nombre del insumo es obligatorio.',
+            'nombre.max' => 'El nombre del insumo no debe superar los 255 caracteres.',
+            'ubicacion_id.required' => 'Debe seleccionar una ubicación física.',
+            'ubicacion_id.exists' => 'La ubicación seleccionada no existe.',
+            'fotografia.mimes' => 'La fotografía debe ser JPG, PNG o WEBP.',
+            'fotografia.max' => 'La fotografía no debe superar 5 MB.',
+        ]);
 
         try {
-            $inventarioService->registrarInsumo([
-                'codigo_barras' => $this->codigo_barras,
-                'nombre' => $this->nombre,
-                'unidad' => $this->unidad,
-                'es_retornable' => $this->es_retornable,
-                'stock_actual' => $this->stock_actual,
-                'stock_minimo' => $this->stock_minimo,
-                'stock_minimo_clases' => $this->stock_minimo_clases,
-                'ubicacion_id' => (int) $this->ubicacion_id,
-            ]);
+            if ($insumo) {
+                $inventarioService->actualizarFicha($insumo, [
+                    'nombre' => $this->nombre,
+                    'ubicacion_id' => $this->ubicacion_id,
+                    'es_retornable' => $this->es_retornable,
+                ], $this->fotografia, $this->eliminarFotografia);
+            } else {
+                $inventarioService->registrarInsumo([
+                    'codigo_barras' => $this->codigo_barras,
+                    'nombre' => $this->nombre,
+                    'unidad' => $this->unidad,
+                    'es_retornable' => $this->es_retornable,
+                    'stock_actual' => $this->stock_actual,
+                    'stock_minimo' => $this->stock_minimo,
+                    'stock_minimo_clases' => $this->stock_minimo_clases,
+                    'ubicacion_id' => (int) $this->ubicacion_id,
+                    'fotografia' => $this->fotografia,
+                ]);
+            }
 
-            $this->mostrarModalCrear = false;
-            session()->flash('mensaje', 'Insumo registrado correctamente en su ubicación física granular.');
+            $this->reset(['mostrarModalCrear', 'insumoEditarId', 'fotografia', 'eliminarFotografia']);
+            session()->flash('mensaje', $insumo ? 'Ficha del insumo actualizada correctamente.' : 'Insumo registrado correctamente en su ubicación física granular.');
         } catch (ValidationException $e) {
             foreach ($e->errors() as $campo => $mensajes) {
                 $this->addError($campo, $mensajes[0]);
             }
         }
+    }
+
+    public function updatedFotografia(): void
+    {
+        $this->eliminarFotografia = false;
+        $this->resetErrorBag('fotografia');
+    }
+
+    public function previewFotografiaUrl(): ?string
+    {
+        if (! $this->fotografia instanceof \Livewire\Features\SupportFileUploads\TemporaryUploadedFile
+            || ! in_array(strtolower($this->fotografia->getClientOriginalExtension()), ['jpg', 'jpeg', 'png', 'webp'], true)
+            || ! $this->fotografia->isPreviewable()) {
+            return null;
+        }
+
+        return $this->fotografia->temporaryUrl();
+    }
+
+    public function insumoEditar(): ?Insumo
+    {
+        return $this->insumoEditarId ? Insumo::find($this->insumoEditarId) : null;
+    }
+
+    public function abrirModalEditar(int $insumoId): void
+    {
+        $insumo = Insumo::findOrFail($insumoId);
+        Gate::authorize('update', $insumo);
+        $this->resetValidation();
+        $this->reset(['fotografia', 'eliminarFotografia', 'mostrarNuevaUnidad']);
+        $this->insumoEditarId = $insumoId;
+        $this->nombre = $insumo->nombre;
+        $this->ubicacion_id = $insumo->ubicacion_id;
+        $this->es_retornable = $insumo->es_retornable;
+        $this->mostrarModalCrear = true;
     }
 
     public function abrirModalMovimiento(int $insumoId, string $operacion): void
@@ -168,12 +263,14 @@ new #[Layout('layouts.app')] class extends Component
         $this->minimoReposicion = (string) $insumo->stock_minimo;
         $this->reservaClases = (string) $insumo->stock_minimo_clases;
         $this->justificacionAjuste = '';
+        $this->unidadAjuste = $insumo->unidad;
+        $this->unidadOriginalAjuste = $insumo->unidad;
         $this->mostrarModalMovimiento = true;
     }
 
     public function cerrarModalMovimiento(): void
     {
-        $this->reset(['mostrarModalMovimiento', 'insumoSeleccionadoId', 'tipoOperacion', 'cantidadMovimiento', 'minimoReposicion', 'reservaClases', 'justificacionAjuste']);
+        $this->reset(['mostrarModalMovimiento', 'insumoSeleccionadoId', 'tipoOperacion', 'cantidadMovimiento', 'minimoReposicion', 'reservaClases', 'justificacionAjuste', 'unidadAjuste', 'unidadOriginalAjuste']);
         $this->resetValidation();
     }
 
@@ -181,10 +278,12 @@ new #[Layout('layouts.app')] class extends Component
     {
         $insumo = Insumo::findOrFail($this->insumoSeleccionadoId);
         Gate::authorize('ajustarStock', $insumo);
+        $cambiaUnidad = $this->tipoOperacion === 'ajuste' && $this->unidadAjuste !== $this->unidadOriginalAjuste;
         $this->validate([
-            'cantidadMovimiento' => [$this->tipoOperacion === 'ajuste' ? 'nullable' : 'required', 'numeric', 'min:0', 'max:99999999.99'],
+            'cantidadMovimiento' => [$this->tipoOperacion === 'ajuste' && ! $cambiaUnidad ? 'nullable' : 'required', 'numeric', 'min:0', 'max:99999999.99'],
             'tipoOperacion' => 'required|in:ingreso,salida,ajuste',
-        ]);
+            'unidadAjuste' => 'required|string',
+        ], ['cantidadMovimiento.required' => 'Ingrese el stock verificado en la unidad seleccionada.']);
 
         try {
             if ($this->tipoOperacion === 'ingreso') {
@@ -204,16 +303,18 @@ new #[Layout('layouts.app')] class extends Component
                 );
                 session()->flash('mensaje', 'Salida de insumo debitada correctamente del stock.');
             } elseif ($this->tipoOperacion === 'ajuste') {
-                $movimiento = $inventarioService->registrarAjusteConUmbrales(
-                    $insumo,
-                    $this->cantidadMovimiento,
-                    Auth::user(),
-                    $this->justificacionAjuste ?: 'Ajuste operativo',
-                    ['stock_minimo' => $this->minimoReposicion, 'stock_minimo_clases' => $this->reservaClases]
-                );
-                session()->flash('mensaje', $movimiento
-                    ? 'Existencias, mínimo de reposición y reserva para clases actualizados. Ajuste registrado en el historial.'
-                    : 'Mínimo de reposición y reserva para clases actualizados. Las existencias físicas no cambiaron.');
+                $umbrales = ['stock_minimo' => $this->minimoReposicion, 'stock_minimo_clases' => $this->reservaClases];
+                if ($cambiaUnidad) {
+                    $inventarioService->cambiarUnidadConStock($insumo, $this->unidadAjuste, $this->cantidadMovimiento, Auth::user(), $this->justificacionAjuste, $umbrales, $this->unidadOriginalAjuste);
+                    session()->flash('mensaje', 'Unidad, stock y umbrales actualizados con conteo físico. El historial conserva sus unidades originales.');
+                } else {
+                    $movimiento = $inventarioService->registrarAjusteConUmbrales(
+                        $insumo, $this->cantidadMovimiento, Auth::user(), $this->justificacionAjuste ?: 'Ajuste operativo', $umbrales, $this->unidadOriginalAjuste
+                    );
+                    session()->flash('mensaje', $movimiento
+                        ? 'Existencias, mínimo de reposición y reserva para clases actualizados. Ajuste registrado en el historial.'
+                        : 'Mínimo de reposición y reserva para clases actualizados. Las existencias físicas no cambiaron.');
+                }
             }
 
             $this->cerrarModalMovimiento();
@@ -363,7 +464,7 @@ new #[Layout('layouts.app')] class extends Component
                             <th class="px-6 py-3 text-center">Stock Mínimo</th>
                             <th class="px-6 py-3 text-center">Reserva clases</th>
                             <th class="px-6 py-3 text-center">Tipo</th>
-                            <th class="px-6 py-3 text-right">Transacciones</th>
+                            <th class="px-6 py-3 text-right">Acciones</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200">
@@ -374,7 +475,10 @@ new #[Layout('layouts.app')] class extends Component
                                     {{ $ins->codigo_barras }}
                                 </td>
                                 <td class="px-6 py-4 font-medium text-gray-900">
-                                    {{ $ins->nombre }}
+                                    <div class="flex items-center gap-2">
+                                        <x-insumo-foto-miniatura :insumo="$ins" />
+                                        <span>{{ $ins->nombre }}</span>
+                                    </div>
                                 </td>
                                 <td class="px-6 py-4 text-gray-600">{{ $ins->unidad }}</td>
                                 <td class="px-6 py-4 text-xs text-gray-600">
@@ -411,11 +515,14 @@ new #[Layout('layouts.app')] class extends Component
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 text-right whitespace-nowrap">
-                                    @if(Auth::user()->rol !== 'docente')
-                                        <button wire:click="abrirModalMovimiento({{ $ins->id }}, 'ajuste')" class="text-xs font-semibold text-blue-700 hover:text-blue-900 px-2.5 py-1 bg-blue-50 hover:bg-blue-100 rounded border border-blue-200 transition">
-                                            Ajuste
-                                        </button>
-                                    @endif
+                                    <div class="flex flex-col items-end gap-2">
+                                        @can('update', $ins)
+                                            <button type="button" wire:click="abrirModalEditar({{ $ins->id }})" class="w-24 text-xs font-semibold text-gray-700 hover:text-gray-900 px-2.5 py-1 bg-gray-50 hover:bg-gray-100 rounded border border-gray-200 transition">Editar</button>
+                                        @endcan
+                                        @can('ajustarStock', $ins)
+                                            <button type="button" wire:click="abrirModalMovimiento({{ $ins->id }}, 'ajuste')" class="w-24 text-xs font-semibold text-blue-700 hover:text-blue-900 px-2.5 py-1 bg-blue-50 hover:bg-blue-100 rounded border border-blue-200 transition">Ajuste</button>
+                                        @endcan
+                                    </div>
                                 </td>
                             </tr>
                         @empty
@@ -431,10 +538,11 @@ new #[Layout('layouts.app')] class extends Component
 
     <!-- Modal Registrar Insumo -->
     @if($mostrarModalCrear)
+        @php $insumoActual = $this->insumoEditar(); @endphp
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 p-4">
             <div class="bg-white rounded-lg shadow-xl max-w-xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
                 <div class="flex justify-between items-center border-b pb-3">
-                    <h3 class="text-lg font-bold text-gray-900">Registrar Nuevo Insumo / Material</h3>
+                    <h3 class="text-lg font-bold text-gray-900">{{ $insumoActual ? 'Editar Insumo / Material' : 'Registrar Nuevo Insumo / Material' }}</h3>
                     <button wire:click="$set('mostrarModalCrear', false)" class="text-gray-400 hover:text-gray-600">&times;</button>
                 </div>
 
@@ -445,6 +553,7 @@ new #[Layout('layouts.app')] class extends Component
                         @error('nombre') <span class="text-xs text-red-600 font-medium">{{ $message }}</span> @enderror
                     </div>
 
+                    @if(! $insumoActual)
                     <div class="grid grid-cols-2 gap-4">
                         <div>
                             <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">Código de Barras</label>
@@ -483,6 +592,13 @@ new #[Layout('layouts.app')] class extends Component
                             @error('stock_minimo') <span class="text-xs text-red-600 font-medium">{{ $message }}</span> @enderror
                         </div>
                     </div>
+                    @else
+                        <div class="p-3 rounded-lg bg-gray-50 border border-gray-200 text-xs text-gray-600 space-y-1">
+                            <p>Código de barras: <span class="font-mono font-semibold">{{ $insumoActual->codigo_barras }}</span></p>
+                            <p>Unidad: {{ $insumoActual->unidad }} · Stock: {{ FormatoHelper::formatearCantidad($insumoActual->stock_actual, true) }}</p>
+                            <p>Las existencias, la unidad, el mínimo y la reserva se modifican desde Ajuste.</p>
+                        </div>
+                    @endif
 
                     <div>
                         <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">Ubicación Física</label>
@@ -494,23 +610,27 @@ new #[Layout('layouts.app')] class extends Component
                         @error('ubicacion_id') <span class="text-xs text-red-600 font-medium">{{ $message }}</span> @enderror
                     </div>
 
+                    @if(! $insumoActual)
                     <div>
                         <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">Reserva para clases ({{ $unidad }})</label>
                         <input wire:model="stock_minimo_clases" type="number" step="{{ $this->pasoUnidad($unidad) }}" min="0" class="w-full text-sm rounded-md border-gray-300">
                         <p class="text-xs text-gray-500">Aplica a préstamos a estudiantes de insumos retornables. 0 = sin reserva.</p>
                         @error('stock_minimo_clases') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
                     </div>
+                    @endif
                     <div>
                         <label class="inline-flex items-center text-sm text-gray-700 cursor-pointer">
                             <input wire:model="es_retornable" type="checkbox" class="rounded border-gray-300 text-red-600">
                             <span class="ml-2">Es retornable (requiere devolución formal en mesón)</span>
                         </label>
+                        @error('es_retornable') <p class="text-xs text-red-700">{{ $message }}</p> @enderror
                     </div>
+                    <x-insumo-fotografia-campo :preview="$this->previewFotografiaUrl()" :insumo="$insumoActual" :eliminar="$eliminarFotografia" />
                 </div>
 
                 <div class="flex justify-end gap-3 border-t pt-4">
                     <button wire:click="$set('mostrarModalCrear', false)" type="button" class="px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-md">Cancelar</button>
-                    <button wire:click="guardarInsumo" type="button" class="px-4 py-2 text-sm bg-red-700 hover:bg-red-800 text-white font-medium rounded-md">Guardar Insumo</button>
+                    <button wire:click="guardarInsumo" wire:loading.attr="disabled" wire:target="fotografia,guardarInsumo" type="button" class="px-4 py-2 text-sm bg-red-700 hover:bg-red-800 text-white font-medium rounded-md disabled:opacity-50">{{ $insumoActual ? 'Guardar cambios' : 'Guardar Insumo' }}</button>
                 </div>
             </div>
         </div>
@@ -518,7 +638,12 @@ new #[Layout('layouts.app')] class extends Component
 
     <!-- Modal Movimiento Transaccional (Ingreso / Salida / Ajuste) -->
     @if($mostrarModalMovimiento)
-        @php $insumoMovimiento = $this->insumoMovimiento(); @endphp
+        @php
+            $insumoMovimiento = $this->insumoMovimiento();
+            $cambioUnidad = $tipoOperacion === 'ajuste' && $unidadAjuste !== $unidadOriginalAjuste;
+            $unidadMovimiento = $tipoOperacion === 'ajuste' ? $unidadAjuste : $insumoMovimiento?->unidad;
+            $ultimoCambio = $this->ultimoCambioUnidad();
+        @endphp
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 p-4">
             <div role="dialog" aria-modal="true" aria-labelledby="titulo-ajuste-insumo" class="bg-white rounded-lg shadow-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
                 <div class="flex justify-between items-center border-b pb-3">
@@ -535,30 +660,46 @@ new #[Layout('layouts.app')] class extends Component
                     </div>
                 @enderror
 
+                @if($tipoOperacion === 'ajuste')
+                    <div>
+                        <label for="unidad-ajuste" class="block text-xs font-semibold text-gray-700 mb-1">Unidad de medida del ajuste</label>
+                        <select id="unidad-ajuste" wire:model.live="unidadAjuste" class="w-full text-sm rounded-md border-gray-300">
+                            <option value="{{ $unidadOriginalAjuste }}">{{ $unidadOriginalAjuste }} (actual al abrir el ajuste)</option>
+                            @foreach($this->unidades() as $opcionUnidad)
+                                @if($opcionUnidad->nombre !== $unidadOriginalAjuste)<option value="{{ $opcionUnidad->nombre }}">{{ $opcionUnidad->nombre }} ({{ $opcionUnidad->permite_decimales ? 'admite decimales' : 'solo enteros' }})</option>@endif
+                            @endforeach
+                        </select>
+                        @error('unidadAjuste') <p class="text-xs text-red-700">{{ $message }}</p> @enderror
+                        @if($cambioUnidad)
+                            <p class="mt-2 text-xs text-amber-800">Ingrese de nuevo las existencias, el mínimo y la reserva en {{ $unidadAjuste }}. No se convierte ni se redondea automáticamente. El cambio requiere justificación y no admite operaciones pendientes.</p>
+                        @endif
+                    </div>
+                @endif
+
                 <div>
-                    <p class="mb-2 text-sm text-gray-600">Stock actual: {{ FormatoHelper::formatearCantidad($insumoMovimiento?->stock_actual, UnidadMedida::permiteDecimalesPara($insumoMovimiento?->unidad)) }} {{ $insumoMovimiento?->unidad }}</p>
+                    <p class="mb-2 text-sm text-gray-600">Stock actual: {{ FormatoHelper::formatearCantidad($insumoMovimiento?->stock_actual, true) }} {{ $insumoMovimiento?->unidad }}</p>
                     <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">
                         {{ $tipoOperacion === 'ajuste' ? 'Nuevo Stock Físico Verificado' : 'Cantidad a Mover' }}
-                        ({{ $insumoMovimiento?->unidad }})
-                        @if($tipoOperacion === 'ajuste')<span class="font-normal normal-case">— opcional</span>@endif
+                        ({{ $unidadMovimiento }})
+                        @if($tipoOperacion === 'ajuste' && ! $cambioUnidad)<span class="font-normal normal-case">— opcional</span>@endif
                     </label>
-                    <input wire:model="cantidadMovimiento" type="number" step="{{ $this->pasoUnidad($insumoMovimiento?->unidad ?? '') }}" min="0" placeholder="{{ $tipoOperacion === 'ajuste' ? 'Dejar vacío para conservar el stock actual' : '' }}" class="w-full text-sm rounded-md border-gray-300">
+                    <input wire:model="cantidadMovimiento" type="number" step="{{ $this->pasoUnidad($unidadMovimiento ?? '') }}" min="0" placeholder="{{ $cambioUnidad ? 'Ingrese el conteo en la nueva unidad' : ($tipoOperacion === 'ajuste' ? 'Dejar vacío para conservar el stock actual' : '') }}" class="w-full text-sm rounded-md border-gray-300">
                     @error('cantidadMovimiento') <p class="text-xs text-red-700">{{ $message }}</p> @enderror
                     <p class="text-xs text-gray-500 mt-1">
-                        {{ $tipoOperacion === 'ajuste' ? 'Déjelo vacío para cambiar solo el mínimo o la reserva. Solo se registra un movimiento si cambian las existencias.' : ($tipoOperacion === 'salida' ? 'No se permiten cantidades superiores a las existencias ni valores negativos.' : 'Operación registrada en el historial de movimientos.') }}
+                        {{ $cambioUnidad ? 'El stock debe coincidir con el conteo físico en la nueva unidad.' : ($tipoOperacion === 'ajuste' ? 'Déjelo vacío para cambiar solo el mínimo o la reserva. Solo se registra un movimiento si cambian las existencias.' : ($tipoOperacion === 'salida' ? 'No se permiten cantidades superiores a las existencias ni valores negativos.' : 'Operación registrada en el historial de movimientos.')) }}
                     </p>
                 </div>
 
                 @if($tipoOperacion === 'ajuste')
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-gray-200 pt-4">
                         <div>
-                            <label for="ajuste-minimo" class="block text-xs font-semibold text-gray-700 uppercase mb-1">Mínimo de reposición ({{ $insumoMovimiento?->unidad }})</label>
-                            <input id="ajuste-minimo" wire:model="minimoReposicion" type="number" min="0" step="{{ $this->pasoUnidad($insumoMovimiento?->unidad ?? '') }}" class="w-full text-sm rounded-md border-gray-300">
+                            <label for="ajuste-minimo" class="block text-xs font-semibold text-gray-700 uppercase mb-1">Mínimo de reposición ({{ $unidadMovimiento }})</label>
+                            <input id="ajuste-minimo" wire:model="minimoReposicion" type="number" min="0" step="{{ $this->pasoUnidad($unidadMovimiento ?? '') }}" class="w-full text-sm rounded-md border-gray-300">
                             @error('stock_minimo')<p class="text-xs text-red-700">{{ $message }}</p>@enderror
                         </div>
                         <div>
-                            <label for="ajuste-reserva" class="block text-xs font-semibold text-gray-700 uppercase mb-1">Reserva para clases ({{ $insumoMovimiento?->unidad }})</label>
-                            <input id="ajuste-reserva" wire:model="reservaClases" type="number" min="0" step="{{ $this->pasoUnidad($insumoMovimiento?->unidad ?? '') }}" class="w-full text-sm rounded-md border-gray-300">
+                            <label for="ajuste-reserva" class="block text-xs font-semibold text-gray-700 uppercase mb-1">Reserva para clases ({{ $unidadMovimiento }})</label>
+                            <input id="ajuste-reserva" wire:model="reservaClases" type="number" min="0" step="{{ $this->pasoUnidad($unidadMovimiento ?? '') }}" class="w-full text-sm rounded-md border-gray-300">
                             @error('stock_minimo_clases')<p class="text-xs text-red-700">{{ $message }}</p>@enderror
                         </div>
                     </div>
@@ -566,6 +707,16 @@ new #[Layout('layouts.app')] class extends Component
                     <div>
                         <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">Justificación del Ajuste</label>
                         <textarea wire:model="justificacionAjuste" rows="2" class="w-full text-sm rounded-md border-gray-300" placeholder="Motivo de la discrepancia detectada..."></textarea>
+                        @error('justificacionAjuste') <p class="text-xs text-red-700">{{ $message }}</p> @enderror
+                    </div>
+                @endif
+
+                @if($ultimoCambio)
+                    <div class="p-3 rounded-lg bg-gray-50 text-xs text-gray-600 space-y-1">
+                        <p class="font-semibold">Último cambio de unidad</p>
+                        <p>{{ FormatoHelper::formatearCantidad($ultimoCambio->stock_anterior, true) }} {{ $ultimoCambio->unidad_anterior }} → {{ FormatoHelper::formatearCantidad($ultimoCambio->stock_nuevo, true) }} {{ $ultimoCambio->unidad_nueva }}</p>
+                        <p>{{ $ultimoCambio->usuario?->nombre }} · {{ $ultimoCambio->fecha->format('d/m/Y H:i') }}</p>
+                        <p class="whitespace-pre-wrap break-words">{{ $ultimoCambio->justificacion }}</p>
                     </div>
                 @endif
 

@@ -1066,12 +1066,12 @@ new #[Layout('layouts.app')] class extends Component
                                                         </div>
                                                     </div>
                                                 </td>
-                                                <td class="py-2 px-3 text-center font-bold">{{ FormatoHelper::formatearCantidad($det->cantidad_solicitada, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}</td>
+                                                <td class="py-2 px-3 text-center font-bold">{{ FormatoHelper::formatearCantidad($det->cantidad_solicitada, true) }} {{ $det->insumo_id ? $det->unidadMedida() : '' }}</td>
                                                 <td class="py-2 px-3 text-center font-bold {{ (float)$det->cantidad_entregada > 0 ? 'text-blue-600' : 'text-slate-400' }}">
-                                                    {{ FormatoHelper::formatearCantidad($det->cantidad_entregada, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}
+                                                    {{ FormatoHelper::formatearCantidad($det->cantidad_entregada, true) }}
                                                 </td>
                                                 <td class="py-2 px-3 text-center font-bold {{ (float)$det->cantidad_devuelta > 0 ? 'text-emerald-600' : 'text-slate-400' }}">
-                                                    {{ FormatoHelper::formatearCantidad($det->cantidad_devuelta, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}
+                                                    {{ FormatoHelper::formatearCantidad($det->cantidad_devuelta, true) }}
                                                 </td>
                                                 <td class="py-2 px-3 text-center">
                                                     <span class="px-2 py-0.5 rounded text-[10px] font-semibold

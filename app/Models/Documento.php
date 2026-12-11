@@ -39,6 +39,7 @@ class Documento extends Model
         'mantenimientos/informes/',
         'cotizaciones/',
         'equipos/fotografias/',
+        'insumos/fotografias/',
     ];
 
     public function esPrivado(): bool

@@ -210,6 +210,7 @@ class PrestamoService
                 DetalleSolicitud::create([
                     'solicitud_id' => $solicitud->id,
                     'insumo_id' => $insumoId,
+                    'unidad' => $insumoId !== null ? $insumos->get($insumoId)->unidad : null,
                     'equipo_id' => $equipoId,
                     'cantidad_solicitada' => $cantidad,
                     'cantidad_entregada' => 0,
@@ -528,6 +529,7 @@ class PrestamoService
                         // Insumo retornable: se registra salida por préstamo y se mantiene pendiente de devolución
                         MovimientoInventario::create([
                             'insumo_id' => $insumo->id,
+                            'unidad' => $insumo->unidad,
                             'usuario_id' => $entregador->id,
                             'solicitud_id' => $solicitudBloqueada->id,
                             'tipo' => 'salida_prestamo',
@@ -541,6 +543,7 @@ class PrestamoService
                         // Insumo consumible: salida definitiva por consumo de taller
                         MovimientoInventario::create([
                             'insumo_id' => $insumo->id,
+                            'unidad' => $insumo->unidad,
                             'usuario_id' => $entregador->id,
                             'solicitud_id' => $solicitudBloqueada->id,
                             'tipo' => 'salida_consumo',
@@ -668,6 +671,9 @@ class PrestamoService
                 'observaciones' => $observaciones,
             ]);
 
+            $insumos = Insumo::whereIn('id', collect($items)->where('tipo', 'insumo')->pluck('id'))
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
             // 2. Crear detalles de solicitud
             foreach ($items as $item) {
                 $tipo = $item['tipo'] ?? null;
@@ -681,6 +687,7 @@ class PrestamoService
                     'solicitud_id' => $solicitud->id,
                     'equipo_id' => $tipo === 'equipo' ? $id : null,
                     'insumo_id' => $tipo === 'insumo' ? $id : null,
+                    'unidad' => $tipo === 'insumo' ? $insumos->get($id)?->unidad : null,
                     'cantidad_solicitada' => $cantidad,
                     'cantidad_entregada' => 0.0,
                     'cantidad_devuelta' => 0.0,
@@ -846,6 +853,7 @@ class PrestamoService
 
                         MovimientoInventario::create([
                             'insumo_id' => $insumo->id,
+                            'unidad' => $insumo->unidad,
                             'usuario_id' => $recibidor->id,
                             'solicitud_id' => $solicitudBloqueada->id,
                             'tipo' => 'reingreso_devolucion',

@@ -934,7 +934,7 @@ new #[Layout('layouts.app')] class extends Component
                                                     <td class="px-3 py-2.5 text-center text-gray-400 font-medium">{{ $index + 1 }}</td>
                                                     <td class="px-3 py-2.5 text-gray-900 font-medium">
                                                         {{ $det->descripcion }}
-                                                        <span class="block mt-1 text-xs text-slate-500">{{ ucfirst($det->tipo_item) }} · Recibido: {{ FormatoHelper::formatearCantidad($det->cantidad_recibida, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }} / {{ FormatoHelper::formatearCantidad($det->cantidad, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}</span>
+                                                        <span class="block mt-1 text-xs text-slate-500">{{ ucfirst($det->tipo_item) }} · Recibido: {{ FormatoHelper::formatearCantidad($det->cantidad_recibida, true) }} / {{ FormatoHelper::formatearCantidad($det->cantidad, true) }} {{ $det->unidadMedida() }}</span>
                                                     </td>
                                                     <td class="px-3 py-2.5">
                                                         @if($det->insumo)
@@ -949,7 +949,7 @@ new #[Layout('layouts.app')] class extends Component
                                                         @endif
                                                     </td>
                                                     <td class="px-3 py-2.5 text-right font-semibold text-gray-800">
-                                                        {{ (float)$det->cantidad }} {{ $det->insumo?->unidad ?? 'unid.' }}
+                                                        {{ FormatoHelper::formatearCantidad($det->cantidad, true) }} {{ $det->unidadMedida() }}
                                                     </td>
                                                     <td class="px-3 py-2.5 text-right text-gray-700">
                                                         ${{ number_format($det->costo_unitario, 0, ',', '.') }}

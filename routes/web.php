@@ -5,6 +5,7 @@ use App\Http\Controllers\CsvController;
 use App\Http\Controllers\DocumentoController;
 use App\Http\Controllers\EquipoFotografiaController;
 use App\Http\Controllers\IncidenciaPdfController;
+use App\Http\Controllers\InsumoFotografiaController;
 use App\Http\Controllers\MetricasPdfController;
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Route;
@@ -93,5 +94,9 @@ Route::get('/documentos/{documento}', DocumentoController::class)
 Route::get('/equipos/{equipo}/fotografia', EquipoFotografiaController::class)
     ->middleware(['auth'])
     ->name('equipos.fotografia');
+
+Route::get('/insumos/{insumo}/fotografia', InsumoFotografiaController::class)
+    ->middleware(['auth'])
+    ->name('insumos.fotografia');
 
 require __DIR__.'/auth.php';

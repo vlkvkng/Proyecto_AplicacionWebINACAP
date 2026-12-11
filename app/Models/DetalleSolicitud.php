@@ -15,6 +15,7 @@ class DetalleSolicitud extends Model
     protected $fillable = [
         'solicitud_id',
         'insumo_id',
+        'unidad',
         'equipo_id',
         'cantidad_solicitada',
         'cantidad_entregada',
@@ -53,6 +54,11 @@ class DetalleSolicitud extends Model
         }
 
         return (bool) ($this->insumo?->es_retornable ?? false);
+    }
+
+    public function unidadMedida(): string
+    {
+        return $this->unidad ?? $this->insumo?->unidad ?? 'unidad';
     }
 
     public function getCantidadPendienteAttribute(): float

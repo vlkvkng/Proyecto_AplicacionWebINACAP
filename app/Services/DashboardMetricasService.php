@@ -139,10 +139,10 @@ class DashboardMetricasService
         // Top Insumos entregados/consumidos
         $insumosQuery = DB::table('detalle_solicitud')
             ->join('insumos', 'detalle_solicitud.insumo_id', '=', 'insumos.id')
-            ->select('insumos.nombre', 'insumos.unidad', DB::raw('sum(detalle_solicitud.cantidad_entregada) as total_entregado'))
+            ->select('insumos.nombre', DB::raw('COALESCE(detalle_solicitud.unidad, insumos.unidad) as unidad'), DB::raw('sum(detalle_solicitud.cantidad_entregada) as total_entregado'))
             ->whereNotNull('detalle_solicitud.insumo_id')
             ->where('detalle_solicitud.cantidad_entregada', '>', 0)
-            ->groupBy('insumos.nombre', 'insumos.unidad');
+            ->groupBy('insumos.nombre', DB::raw('COALESCE(detalle_solicitud.unidad, insumos.unidad)'));
 
         if ($fechaDesde) {
             $insumosQuery->where('detalle_solicitud.created_at', '>=', $fechaDesde);

@@ -12,6 +12,7 @@ class DocumentoTest extends TestCase
     {
         return [
             'fotografía de equipo' => ['equipos/fotografias/referencia.png', true, true, 'local'],
+            'fotografía de insumo' => ['insumos/fotografias/referencia.png', true, false, 'local'],
             'baja técnica' => ['bajas/documentos/informe.pdf', true, false, 'local'],
             'oferta de cotización' => ['cotizaciones/oferta.pdf', true, false, 'local'],
             'reporte de incidencia' => ['incidencias/reporte.pdf', true, false, 'local'],

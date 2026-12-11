@@ -11,6 +11,10 @@ class Insumo extends Model
 {
     use HasFactory;
 
+    public const DISCO_FOTOGRAFIAS = 'local';
+
+    public const CARPETA_FOTOGRAFIAS = 'insumos/fotografias';
+
     protected $table = 'insumos';
 
     protected $fillable = [
@@ -22,6 +26,7 @@ class Insumo extends Model
         'stock_minimo',
         'stock_minimo_clases',
         'ubicacion_id',
+        'fotografia',
     ];
 
     protected function casts(): array
@@ -39,6 +44,23 @@ class Insumo extends Model
         return $this->belongsTo(Ubicacion::class, 'ubicacion_id');
     }
 
+    public function tieneFotografia(): bool
+    {
+        return trim((string) $this->fotografia) !== '';
+    }
+
+    public function urlFotografia(): ?string
+    {
+        if (! $this->tieneFotografia() || ! $this->id) {
+            return null;
+        }
+
+        return route('insumos.fotografia', [
+            'insumo' => $this->id,
+            'v' => substr(sha1((string) $this->fotografia), 0, 12),
+        ]);
+    }
+
     public function compraDetalles(): HasMany
     {
         return $this->hasMany(CompraDetalle::class, 'insumo_id');
@@ -52,5 +74,10 @@ class Insumo extends Model
     public function detallesSolicitud(): HasMany
     {
         return $this->hasMany(DetalleSolicitud::class, 'insumo_id');
+    }
+
+    public function cambiosUnidad(): HasMany
+    {
+        return $this->hasMany(CambioUnidadInsumo::class, 'insumo_id');
     }
 }

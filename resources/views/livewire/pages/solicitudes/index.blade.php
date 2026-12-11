@@ -797,7 +797,7 @@ new #[Layout('layouts.app')] class extends Component
                                             @if($det->equipo)
                                                 Equipo: <strong class="text-gray-800">{{ $det->equipo->nombre }}</strong> ({{ $det->equipo->codigo_barras }})
                                             @elseif($det->insumo)
-                                                Insumo: <strong class="text-gray-800">{{ $det->insumo->nombre }}</strong> &times; {{ FormatoHelper::formatearCantidad($det->cantidad_solicitada, UnidadMedida::permiteDecimalesPara($det->insumo->unidad)) }} {{ $det->insumo->unidad }}
+                                                Insumo: <strong class="text-gray-800">{{ $det->insumo->nombre }}</strong> &times; {{ FormatoHelper::formatearCantidad($det->cantidad_solicitada, true) }} {{ $det->unidadMedida() }}
                                             @endif
                                             @if($det->estado_devolucion === 'pendiente')
                                                 <span class="text-purple-600 font-semibold">[Devolución pendiente]</span>
@@ -1254,12 +1254,12 @@ new #[Layout('layouts.app')] class extends Component
                                                 <td class="py-2 px-3 text-gray-800 font-medium">
                                                     {{ $det->equipo->nombre ?? $det->insumo->nombre }}
                                                 </td>
-                                                <td class="py-2 px-3 text-center">{{ FormatoHelper::formatearCantidad($det->cantidad_solicitada, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}</td>
+                                                <td class="py-2 px-3 text-center">{{ FormatoHelper::formatearCantidad($det->cantidad_solicitada, true) }} {{ $det->insumo_id ? $det->unidadMedida() : '' }}</td>
                                                 <td class="py-2 px-3 text-center font-semibold {{ (float)$det->cantidad_entregada > 0 ? 'text-blue-600' : 'text-gray-400' }}">
-                                                    {{ FormatoHelper::formatearCantidad($det->cantidad_entregada, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}
+                                                    {{ FormatoHelper::formatearCantidad($det->cantidad_entregada, true) }}
                                                 </td>
                                                 <td class="py-2 px-3 text-center font-semibold {{ (float)$det->cantidad_devuelta > 0 ? 'text-emerald-600' : 'text-gray-400' }}">
-                                                    {{ FormatoHelper::formatearCantidad($det->cantidad_devuelta, UnidadMedida::permiteDecimalesPara($det->insumo?->unidad)) }}
+                                                    {{ FormatoHelper::formatearCantidad($det->cantidad_devuelta, true) }}
                                                 </td>
                                                 <td class="py-2 px-3 text-center">
                                                     <span class="px-2 py-0.5 rounded text-[10px] font-semibold

@@ -196,6 +196,8 @@ class CompraService
 
                     // Paso 3: Guardar líneas de detalle y actualizar existencias en inventario (CP-09, PI-01)
                     $recepciones = [];
+                    $insumos = Insumo::whereIn('id', collect($detalles)->pluck('insumo_id')->filter())
+                        ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
                     foreach ($detalles as $indice => $linea) {
                         $insumoId = $linea['insumo_id'] ?? null;
                         $tipo = $linea['tipo_item'] ?? ($insumoId ? 'insumo' : 'otro');
@@ -211,12 +213,16 @@ class CompraService
                             throw ValidationException::withMessages(["items.{$indice}.cantidad_recibida" => 'La cantidad recibida debe estar entre cero y la cantidad facturada.']);
                         }
                         $cantidad = (float) $linea['cantidad'];
+                        if ($tipo === 'insumo') {
+                            app(CatalogoService::class)->validarCantidad($insumos->get($insumoId)->unidad, $cantidad, "items.{$indice}.cantidad");
+                        }
                         $costoUnitario = (float) $linea['costo_unitario'];
                         $totalLinea = $totalesLineas[$indice];
 
                         $detalle = CompraDetalle::create([
                             'compra_id' => $compra->id,
                             'insumo_id' => $tipo === 'insumo' ? $insumoId : null,
+                            'unidad' => $tipo === 'insumo' ? $insumos->get($insumoId)->unidad : null,
                             'tipo_item' => $tipo, 'cantidad_recibida' => $tipo === 'otro' ? $cantidad : 0,
                             'codigo_proveedor' => trim($linea['codigo_proveedor'] ?? '') ?: null,
                             'ficha_equipo' => $tipo === 'equipo' ? ($linea['ficha_equipo'] ?? []) : null,

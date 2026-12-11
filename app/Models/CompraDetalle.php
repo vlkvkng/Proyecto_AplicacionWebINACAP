@@ -16,6 +16,7 @@ class CompraDetalle extends Model
     protected $fillable = [
         'compra_id',
         'insumo_id',
+        'unidad',
         'descripcion',
         'cantidad',
         'costo_unitario',
@@ -45,6 +46,11 @@ class CompraDetalle extends Model
     public function insumo(): BelongsTo
     {
         return $this->belongsTo(Insumo::class, 'insumo_id');
+    }
+
+    public function unidadMedida(): string
+    {
+        return $this->unidad ?? $this->insumo?->unidad ?? 'unidad';
     }
 
     public function modeloEquipo(): BelongsTo

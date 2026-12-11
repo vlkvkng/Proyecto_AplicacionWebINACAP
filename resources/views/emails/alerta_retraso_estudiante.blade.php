@@ -50,7 +50,7 @@
                                     @elseif($det->insumo)
                                         <strong>{{ $det->insumo->nombre }}</strong>
                                         <span style="color: #64748b; font-size: 11px;">(Cód. Barras: {{ $det->insumo->codigo_barras ?? 'S/C' }})</span>
-                                        &bull; Cantidad pendiente: {{ (float)$det->cantidad_entregada - (float)$det->cantidad_devuelta }} {{ $det->insumo->unidad }}
+                                        &bull; Cantidad pendiente: {{ (float)$det->cantidad_entregada - (float)$det->cantidad_devuelta }} {{ $det->unidadMedida() }}
                                     @endif
                                 </li>
                             @empty

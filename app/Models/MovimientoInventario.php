@@ -14,6 +14,7 @@ class MovimientoInventario extends Model
 
     protected $fillable = [
         'insumo_id',
+        'unidad',
         'usuario_id',
         'compra_id',
         'recepcion_compra_id',
