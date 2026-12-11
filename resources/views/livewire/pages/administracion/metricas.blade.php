@@ -284,23 +284,27 @@ new #[Layout('layouts.app')] class extends Component
                     </div>
 
                     <div class="pt-6 pb-2">
-                        <div class="grid grid-cols-7 sm:grid-cols-14 gap-2 items-end h-52">
+                        <div class="grid grid-cols-7 sm:grid-cols-[repeat(14,minmax(0,1fr))] gap-x-2 gap-y-6">
                             @foreach($distribucionHoraria['horas'] as $item)
-                                <div class="flex flex-col items-center h-full justify-end group" title="{{ $item['hora'] }} hrs: {{ $item['total'] }} atenciones ({{ $item['porcentaje'] }}% del peak)">
-                                    <span class="text-[11px] font-bold text-slate-600 group-hover:text-red-700 transition mb-1 {{ $item['es_punta'] ? 'text-red-700 font-extrabold' : '' }}">
-                                        {{ $item['total'] }}
-                                    </span>
-                                    <div class="w-full rounded-t-lg transition-all duration-300 {{ $item['es_punta'] ? 'bg-red-600 group-hover:bg-red-700 shadow-sm' : 'bg-slate-200 group-hover:bg-slate-300' }}"
-                                         style="height: {{ max(6, $item['porcentaje']) }}%; min-height: 8px;">
+                                <div class="min-w-0 group" title="{{ $item['hora'] }} hrs: {{ $item['total'] }} atenciones ({{ $item['porcentaje'] }}% del peak)">
+                                    <div class="flex h-36 w-full items-end">
+                                        <div class="relative w-full rounded-t-lg transition-all duration-300 {{ $item['es_punta'] ? 'bg-red-600 group-hover:bg-red-700 shadow-sm' : 'bg-slate-200 group-hover:bg-slate-300' }}"
+                                             style="height: {{ max(6, $item['porcentaje']) }}%; min-height: 8px;">
+                                            <span class="absolute bottom-full mb-1 block w-full text-center text-[11px] leading-4 font-bold text-slate-600 group-hover:text-red-700 transition {{ $item['es_punta'] ? 'text-red-700 font-extrabold' : '' }}">
+                                                {{ $item['total'] }}
+                                            </span>
+                                        </div>
                                     </div>
-                                    <span class="text-[10px] font-semibold text-slate-500 mt-2 truncate">
-                                        {{ $item['hora_num'] }}:00
-                                    </span>
-                                    @if($item['es_punta'])
-                                        <span class="text-[9px] font-bold text-red-700 uppercase tracking-tighter mt-0.5">
-                                            Peak
+                                    <div class="mt-2 flex h-8 flex-col items-center gap-0.5">
+                                        <span class="shrink-0 whitespace-nowrap text-[10px] leading-4 font-semibold text-slate-500">
+                                            {{ $item['hora_num'] }}:00
                                         </span>
-                                    @endif
+                                        @if($item['es_punta'])
+                                            <span class="shrink-0 text-[9px] leading-3 font-bold text-red-700 uppercase tracking-tighter">
+                                                Peak
+                                            </span>
+                                        @endif
+                                    </div>
                                 </div>
                             @endforeach
                         </div>
